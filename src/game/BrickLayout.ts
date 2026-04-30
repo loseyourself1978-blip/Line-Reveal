@@ -8,7 +8,7 @@
  * - Q5: 下采样分辨率 20×30（细节更丰富）
  */
 
-export type BrickType = 'standard' | 'tough' | 'spirit_guard' | 'explosive' | 'shield' | 'bonus' | 'empty';
+export type BrickType = 'standard' | 'tough' | 'spirit_guard' | 'explosive' | 'shield' | 'bonus' | 'fireball' | 'laser' | 'multiball' | 'empty';
 
 export interface BrickDef {
     id: string;
@@ -29,6 +29,9 @@ export interface BrickLayoutConfig {
     toughEnabled: boolean;      // levelId >= 6
     explosiveRatio: number;     // 0.05~0.15
     bonusRatio: number;         // 0.03~0.08
+    fireballRatio?: number;     // v1.6.0: 火球砖块比例
+    laserRatio?: number;        // v1.6.0: 激光砖块比例
+    multiballRatio?: number;    // v1.6.0: 多球砖块比例
 }
 
 /** Sobel 边缘检测（从 engine.ts 提取的独立函数） */
@@ -162,13 +165,16 @@ export function generateBrickLayout(
         [contentCells[i], contentCells[j]] = [contentCells[j], contentCells[i]];
     }
 
-    // 计算各类型数量
+    // 计算各类型数量（v1.6.0: 新增 fireball/laser/multiball）
     const spiritGuardCount = config.spiritGuardRatio > 0
         ? Math.floor(totalContent * config.spiritGuardRatio)
         : 0;
     const explosiveCount = Math.floor(totalContent * config.explosiveRatio);
     const bonusCount = Math.floor(totalContent * config.bonusRatio);
     const toughCount = config.toughEnabled ? Math.floor(totalContent * 0.15) : 0;
+    const fireballCount = Math.floor(totalContent * (config.fireballRatio ?? 0.03));
+    const laserCount = Math.floor(totalContent * (config.laserRatio ?? 0.03));
+    const multiballCount = Math.floor(totalContent * (config.multiballRatio ?? 0.03));
 
     // 分配索引
     let idx = 0;
@@ -179,6 +185,12 @@ export function generateBrickLayout(
     const bonusSet = new Set(contentCells.slice(idx, idx + bonusCount));
     idx += bonusCount;
     const toughSet = new Set(contentCells.slice(idx, idx + toughCount));
+    idx += toughCount;
+    const fireballSet = new Set(contentCells.slice(idx, idx + fireballCount));
+    idx += fireballCount;
+    const laserSet = new Set(contentCells.slice(idx, idx + laserCount));
+    idx += laserCount;
+    const multiballSet = new Set(contentCells.slice(idx, idx + multiballCount));
 
     // 生成内容砖块
     for (const cellIdx of contentCells) {
@@ -196,6 +208,12 @@ export function generateBrickLayout(
         } else if (toughSet.has(cellIdx)) {
             type = 'tough';
             hp = levelId >= 16 ? 3 : 2;
+        } else if (fireballSet.has(cellIdx)) {
+            type = 'fireball';
+        } else if (laserSet.has(cellIdx)) {
+            type = 'laser';
+        } else if (multiballSet.has(cellIdx)) {
+            type = 'multiball';
         } else {
             type = 'standard';
         }

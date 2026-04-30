@@ -32,6 +32,8 @@ export function PinballGame({ onBack }: PinballGameProps) {
     const [timeLeft, setTimeLeft] = useState(120);
     const [revealPercent, setRevealPercent] = useState(0);
     const [gameOver, setGameOver] = useState<'won' | 'lost' | null>(null);
+    // v1.6.0: Session Failed — 3球全失但还有命时，显示重试而非立即 Game Over
+    const [sessionFailed, setSessionFailed] = useState(false);
     const [canvasSize, setCanvasSize] = useState({ w: 390, h: 720 });
     const [paddleFlash, setPaddleFlash] = useState(false);
     const [showCountdown, setShowCountdown] = useState(true);
@@ -88,6 +90,11 @@ export function PinballGame({ onBack }: PinballGameProps) {
     const startEngine = useCallback(() => {
         if (!canvasRef.current) return;
 
+        // v1.6.0: 重试时必须重置游戏结束状态，否则 onBallLost 被阻塞
+        gameEndedRef.current = false;
+        setSessionFailed(false);
+        setGameOver(null);
+
         // v1.5.0: Pinball 关卡使用 BG_IMAGE_POOL 对应图片（与 Classic 关卡1-30对应）
         const bgSrc = BG_IMAGE_POOL[(currentPinballLevelId - 1) % BG_IMAGE_POOL.length];
 
@@ -105,17 +112,21 @@ export function PinballGame({ onBack }: PinballGameProps) {
 
             onBallLost: () => {
                 if (gameEndedRef.current) return;
-                // v1.5.2: 使用 livesRef 而非 stale closure 的 engineLives
+                // v1.6.0: 每次 3 球全失，扣 1 条命
                 livesRef.current = livesRef.current - 1;
                 setEngineLives(livesRef.current);
-                setBallsLeft(prev => prev - 1);
+                setBallsLeft(0);
 
                 if (livesRef.current <= 0) {
-                    // 生命耗尽 → 游戏失败
+                    // 生命耗尽 → 游戏失败（显示完整 Game Over + Try Again）
                     gameEndedRef.current = true;
+                    setSessionFailed(false);
                     setGameOver('lost');
                     const eng = engineRef.current;
                     endGame(false, eng?.currentRevealedPercent ?? 0, eng?.currentTimeElapsed ?? 0);
+                } else {
+                    // 还有命 → Session Failed，显示重试界面
+                    setSessionFailed(true);
                 }
             },
 
@@ -236,6 +247,13 @@ export function PinballGame({ onBack }: PinballGameProps) {
     const isWarning = timeLeft <= 10;
     const pct = Math.round(revealPercent * 100);
 
+    // ─── Session Retry（v1.6.0：3球全失但还有命 → 不触发 Game Over）──
+    const handleSessionRetry = useCallback(() => {
+        setBallsLeft(levelCfg.initialBalls);
+        engineRef.current?.respawnBall();
+        setSessionFailed(false);
+    }, [levelCfg.initialBalls]);
+
     // ─── 渲染 ─────────────────────────────────────────────────
 
     return (
@@ -305,6 +323,16 @@ export function PinballGame({ onBack }: PinballGameProps) {
                             ↔ WIDE
                         </div>
                     )}
+                    {activePowerUps.includes('fireball') && (
+                        <div className="bg-orange-500/80 rounded-full px-2 py-0.5 text-white text-[10px] font-bold animate-pulse">
+                            🔥 FIREBALL
+                        </div>
+                    )}
+                    {activePowerUps.includes('ball_saver') && (
+                        <div className="bg-green-500/80 rounded-full px-2 py-0.5 text-white text-[10px] font-bold">
+                            🛡️ BALL SAVER
+                        </div>
+                    )}
                 </div>
             )}
 
@@ -342,6 +370,38 @@ export function PinballGame({ onBack }: PinballGameProps) {
                     <p className="text-slate-500 text-xs mt-6 uppercase tracking-widest">
                         Break Blocks. Uncover Beauty.
                     </p>
+                </div>
+            )}
+
+            {/* v1.6.0: Session Failed 覆盖层 — 3球全失但还有命 */}
+            {sessionFailed && (
+                <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-slate-950/85 backdrop-blur-sm">
+                    {/* 剩余生命数 */}
+                    <div className="mb-4">
+                        <LivesDisplay />
+                    </div>
+                    <p className="text-red-400 text-xs font-bold uppercase tracking-widest mb-1">
+                        OUT OF BALLS
+                    </p>
+                    <p className="text-slate-300 text-base font-bold mb-8">
+                        剩余 {engineLives} 条命
+                    </p>
+
+                    {/* 重试按钮 */}
+                    <button
+                        onClick={handleSessionRetry}
+                        className="px-8 py-3 bg-yellow-400 text-slate-900 font-black text-sm rounded-full active:scale-95 transition-transform shadow-[0_0_30px_rgba(250,204,21,0.4)]"
+                    >
+                        继续挑战
+                    </button>
+
+                    {/* 返回按钮 */}
+                    <button
+                        onClick={onBack}
+                        className="mt-4 text-slate-500 text-xs font-medium underline underline-offset-2 active:scale-95 transition-transform"
+                    >
+                        返回选关
+                    </button>
                 </div>
             )}
 

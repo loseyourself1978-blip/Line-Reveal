@@ -4,6 +4,82 @@
 
 ---
 
+## v1.6.0 — 2026-04-30
+
+**版本号**: MARKETING_VERSION: 1.1.0 / BUILD: 15
+**Git commit**: (待提交)
+**基于**: v1.5.2
+
+**背景**
+修复生命系统 + 新增道具图标 + 3 种新道具类型。
+
+**Bugfix**
+1. **生命系统减命逻辑** (`src/components/PinballGame.tsx`)
+   - 问题 1: stale closure 导致 livesRef 始终为初始值 5
+     → 修复: `livesRef = useRef(engineLives)` + `useEffect` 同步
+   - 问题 2: `gameEndedRef.current = true` 在 retry 时未重置
+     → 修复: `startEngine()` 开头重置 `gameEndedRef.current = false`
+   - 逻辑: 每次 3 球全失扣 1 命；有命时显示 Session Failed 覆盖层；无命时触发 Game Over
+
+**新增**
+2. **道具图标系统** (`src/game/PinballEngine.ts`, `_drawPowerUpIcon`)
+   - 所有道具砖块绘制 Canvas 2D 图标（非 emoji）
+   - 7 种图标: 蝴蝶(spirit_guard) / 爆炸星形(explosive) / 六边形盾牌 / 菱形宝石(bonus) / 火焰(fireball) / 闪电光束(laser) / 三球(multiball)
+   - Tough 砖块保留 HP 数字显示
+
+3. **新砖块类型 + 道具** (`src/game/BrickLayout.ts`, `PinballEngine.ts`)
+   - `fireball`: 砖块消除 → 当前球变为火球，穿透砖块不反弹，持续 5 秒
+   - `laser`: 砖块消除 → 消除整列非 Shield 砖块 + 显示激光视觉（20帧）
+   - `multiball`: 砖块消除 → 生成 2 个额外球
+   - 新增 BrickType: 'fireball' | 'laser' | 'multiball'
+   - generateBrickLayout 新增 fireballRatio/laserRatio/multiballRatio 参数
+
+4. **Session Retry 覆盖层** (`src/components/PinballGame.tsx`)
+   - 3 球全失但还有命时，显示居中覆盖层
+   - 内容: 桃心图标 + "OUT OF BALLS" + 剩余命数 + "继续挑战" 按钮 + "返回选关" 链接
+   - "继续挑战" 调用 `engine.respawnBall()` 重新发球（不清除砖块）
+
+5. **火球视觉效果** (`PinballEngine.ts`)
+   - 火球: 橙红径向渐变 + shadowBlur=20 + 白色核心
+   - 火球光痕: 橙色（`rgba(255,120,0,alpha)`）替代普通黄色
+   - 激光视觉: 青色垂直渐变光束（`_laserBeamActive` 计数器驱动）
+
+**修改文件**
+- `src/components/PinballGame.tsx`: livesRef 修复 + sessionFailed 状态 + 重试覆盖层
+- `src/game/PinballEngine.ts`: 新道具类型 + 图标绘制 + 碰撞物理 + 激光视觉
+- `src/game/BrickLayout.ts`: 新 BrickType + generateBrickLayout 新参数
+- `docs/PROD_SPEC_v1.6.0.md`: 完整产品需求文档
+- `VERSION_HISTORY.md`: 本条目
+
+**构建命令**
+```bash
+npx vite build && npx cap sync ios
+```
+
+---
+
+## v1.5.2 — 2026-04-30
+
+**版本号**: MARKETING_VERSION: 1.1.0 / BUILD: 14
+**Git commit**: 07879d7
+**基于**: v1.5.1
+
+**Bugfix**
+1. **Pinball stale closure** (`PinballGame.tsx`)
+   - `livesRef` 修复减命逻辑（每次球落只减 1 命）
+
+2. **LivesDisplay 右上角** (`PinballGame.tsx`)
+   - Pinball HUD 与其他模式对齐
+
+3. **砖块暗黑不透明** (`PinballEngine.ts`)
+   - `#1a1a2e` 等 6 种暗色，完全遮住背景
+
+4. **Sobel 边缘覆盖层** (`PinballEngine.ts`, `engine.ts`)
+   - Pinball edgeCanvas + Classic blurredBgCanvas screen 混合
+   - 暗色中显示背景图轮廓线
+
+---
+
 ## v1.5.1 — 2026-04-29
 
 **版本号**: MARKETING_VERSION: 1.1.0 / BUILD: 14

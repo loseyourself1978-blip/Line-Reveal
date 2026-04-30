@@ -29,6 +29,7 @@ export interface Ball {
     radius: number;   // 默认 8
     trail: Point[];   // 光痕（最近 12 帧）
     active: boolean;
+    isFireball?: boolean;  // v1.6.0: 火球模式 — 穿透砖块不反弹
 }
 
 export interface Paddle {
@@ -38,7 +39,7 @@ export interface Paddle {
     y: number;      // 固定在 canvasH - 80
 }
 
-export type PowerUpType = 'multi_ball' | 'wide_paddle' | 'slow_motion' | 'laser_beam' | 'ball_saver';
+export type PowerUpType = 'multi_ball' | 'wide_paddle' | 'slow_motion' | 'laser_beam' | 'ball_saver' | 'fireball';  // v1.6.0: fireball
 
 export interface ActivePowerUp {
     type: PowerUpType;
@@ -224,8 +225,11 @@ export class PinballEngine {
             spiritGuardRatio,         // Q1: 1-5关=0，6+关=比例
             shieldEnabled: levelId >= 6,  // Q3
             toughEnabled: levelId >= 6,
-            explosiveRatio: 0.08,
-            bonusRatio: 0.05,
+            explosiveRatio: 0.06,
+            bonusRatio: 0.04,
+            fireballRatio: 0.03,     // v1.6.0: 火球
+            laserRatio: 0.03,         // v1.6.0: 激光
+            multiballRatio: 0.03,     // v1.6.0: 多球
         });
     }
 
@@ -240,16 +244,23 @@ export class PinballEngine {
                 if (gy >= this.gridH - 2) continue;
                 // 随机生成少量空砖块
                 if (Math.random() < 0.05) continue;
-                const isSpiritGuard = levelId >= 6 && Math.random() < 0.08;
-                const isExplosive = Math.random() < 0.05;
-                const isTough = levelId >= 6 && Math.random() < 0.15;
-                const isShield = levelId >= 6 && Math.random() < 0.03;
-                const isBonus = Math.random() < 0.04;
+                const r = Math.random();
+                const isSpiritGuard = levelId >= 6 && r < 0.08;
+                const isExplosive = r >= 0.08 && r < 0.13;
+                const isTough = levelId >= 6 && r >= 0.13 && r < 0.25;
+                const isShield = levelId >= 6 && r >= 0.25 && r < 0.28;
+                const isBonus = r >= 0.28 && r < 0.32;
+                const isFireball = r >= 0.32 && r < 0.35;
+                const isLaser = r >= 0.35 && r < 0.38;
+                const isMultiball = r >= 0.38 && r < 0.41;
+                const type: BrickType = isShield ? 'shield' : isExplosive ? 'explosive' : isBonus ? 'bonus' :
+                    isSpiritGuard ? 'spirit_guard' : isTough ? 'tough' : isFireball ? 'fireball' :
+                    isLaser ? 'laser' : isMultiball ? 'multiball' : 'standard';
                 this.bricks.push({
                     id: `b_${gx}_${gy}`,
                     gridX: gx,
                     gridY: gy,
-                    type: isShield ? 'shield' : isExplosive ? 'explosive' : isBonus ? 'bonus' : isSpiritGuard ? 'spirit_guard' : isTough ? 'tough' : 'standard',
+                    type,
                     hp: isTough ? 2 : 1,
                     revealed: false,
                     spiritReleased: false,
@@ -342,9 +353,16 @@ export class PinballEngine {
         if (this.running) return;
         console.log('[PinballEngine] start() called, bricks:', this.bricks.length, 'bgImageLoaded:', this.bgImageLoaded);
         this.running = true;
+        this.gameEnded = false;  // v1.6.0: 重试时重置游戏结束状态
         this._launchBall();
         this.lastFrameTime = performance.now();
         this.animId = requestAnimationFrame(this._loop.bind(this));
+    }
+
+    /** v1.6.0: Session Retry 时重新发球（不清除砖块/精灵/道具） */
+    respawnBall() {
+        if (!this.running || this.gameEnded) return;
+        this._launchBall();
     }
 
     stop() {
@@ -387,20 +405,34 @@ export class PinballEngine {
             case 'laser_beam':
                 this._fireLaser();
                 break;
+            case 'fireball': {
+                // v1.6.0: 火球道具 — 所有场上球变为火球
+                const duration = 5000;
+                this.activePowerUps.push({ type, remainingMs: duration });
+                this.balls.forEach(ball => {
+                    if (ball.active) ball.isFireball = true;
+                });
+                // 定时关闭火球
+                setTimeout(() => {
+                    this.balls.forEach(ball => { ball.isFireball = false; });
+                }, duration);
+                break;
+            }
         }
     }
 
     private _spawnExtraBalls(count: number) {
         for (let i = 0; i < count; i++) {
-            const angle = (-80 + i * 20) * Math.PI / 180; // -80°, -60°
+            const angle = (-70 + i * 25) * Math.PI / 180; // v1.6.0: 优化多球发射角度
             const spd = this._currentSpeed();
             this.balls.push({
                 id: `ball_${this.ballIdCounter++}`,
-                pos: { x: this.paddle.x + (i - 1) * 20, y: this.paddle.y - BALL_RADIUS - 2 },
+                pos: { x: this.paddle.x + (i - 1) * 15, y: this.paddle.y - BALL_RADIUS - 2 },
                 velocity: { x: Math.cos(angle) * spd, y: Math.sin(angle) * spd },
                 radius: BALL_RADIUS,
                 trail: [],
                 active: true,
+                isFireball: false,
             });
         }
     }
@@ -453,6 +485,10 @@ export class PinballEngine {
                 // 道具到期处理
                 if (p.type === 'wide_paddle') {
                     this.paddle.width = this.basePaddleWidth;
+                }
+                // v1.6.0: 火球到期 — 关闭所有球火球状态
+                if (p.type === 'fireball') {
+                    this.balls.forEach(b => { b.isFireball = false; });
                 }
                 return false;
             }
@@ -548,9 +584,12 @@ export class PinballEngine {
     private _checkBrickCollisions(ball: Ball) {
         // 计算砖块区域的偏移（砖块从顶部开始）
         const offsetY = 0;
+        let hitCount = 0;
+        const maxHitsPerFrame = ball.isFireball ? 20 : 1;  // v1.6.0: 火球允许一次穿多块
 
         for (const brick of this.bricks) {
-            if (brick.revealed || brick.type === 'empty') continue;
+            if (brick.revealed || brick.type === 'empty' || brick.type === 'shield') continue;
+            if (hitCount >= maxHitsPerFrame) break;
 
             // 砖块像素范围
             const bx = brick.gridX * this.brickW;
@@ -567,7 +606,20 @@ export class PinballEngine {
 
             if (distSq >= ball.radius * ball.radius) continue;
 
-            // 反弹：判断法线方向
+            // v1.6.0: 火球模式 — 不反弹，只推进位置穿过砖块
+            if (ball.isFireball) {
+                // 将球推出砖块区域
+                if (Math.abs(dx) > Math.abs(dy)) {
+                    ball.pos.x += dx > 0 ? 4 : -4;
+                } else {
+                    ball.pos.y += dy > 0 ? 4 : -4;
+                }
+                this._hitBrick(brick, ball, true);
+                hitCount++;
+                continue;
+            }
+
+            // 正常反弹：判断法线方向
             const overlapX = Math.min(ball.pos.x - bx, bRight - ball.pos.x);
             const overlapY = Math.min(ball.pos.y - by, bBottom - ball.pos.y);
 
@@ -580,12 +632,12 @@ export class PinballEngine {
             }
 
             // 砖块受击
-            this._hitBrick(brick, ball);
+            this._hitBrick(brick, ball, false);
             break; // 每帧只处理一个砖块碰撞（防止穿透连锁）
         }
     }
 
-    private _hitBrick(brick: BrickDef, ball: Ball) {
+    private _hitBrick(brick: BrickDef, ball: Ball, isFireballHit: boolean) {
         if (brick.type === 'shield') return; // Shield 不可消除
 
         brick.hp -= 1;
@@ -594,7 +646,24 @@ export class PinballEngine {
         if (brick.hp <= 0) {
             brick.revealed = true;
 
-            if (brick.type === 'spirit_guard' && !brick.spiritReleased) {
+            // v1.6.0: 新砖块类型特效
+            if (brick.type === 'fireball') {
+                // 火球砖块：激活火球模式（给当前触发的球）
+                ball.isFireball = true;
+                this.activatePowerUp('fireball');
+                this._tryHaptic(ImpactStyle.Heavy);
+                audioManager.playPinballSFX('explosion');
+            } else if (brick.type === 'laser') {
+                // 激光砖块：消除整列并从挡板位置发射激光
+                this._fireLaserBeam();
+                this._tryHaptic(ImpactStyle.Heavy);
+                audioManager.playPinballSFX('explosion');
+            } else if (brick.type === 'multiball') {
+                // 多球砖块：生成额外球
+                this._spawnExtraBalls(2);
+                this._tryHaptic(ImpactStyle.Medium);
+                audioManager.playPinballSFX('bonus');
+            } else if (brick.type === 'spirit_guard' && !brick.spiritReleased) {
                 brick.spiritReleased = true;
                 this._releaseSpirit(brick.gridX * this.brickW + this.brickW / 2,
                     brick.gridY * this.brickH + this.brickH / 2);
@@ -620,6 +689,18 @@ export class PinballEngine {
         }
     }
 
+    /** v1.6.0: 发射激光束 — 消除整列砖块（从挡板发射到顶部） */
+    private _fireLaserBeam() {
+        const col = Math.round(this.paddle.x / this.brickW);
+        this.bricks.forEach(b => {
+            if (b.gridX === col && b.type !== 'shield' && !b.revealed) {
+                b.revealed = true;
+            }
+        });
+        this._updateRevealedPercent();
+        this._laserBeamActive = 20; // 显示 20 帧激光视觉
+    }
+
     private _explodeBrick(center: BrickDef) {
         // 爆炸：消除 8 邻格
         const neighbors = [-1, 0, 1];
@@ -641,8 +722,8 @@ export class PinballEngine {
     }
 
     private _dropPowerUp(brick: BrickDef) {
-        // 随机掉落道具（不含 laser_beam 和 ball_saver 由其他机制触发）
-        const types: PowerUpType[] = ['multi_ball', 'wide_paddle', 'slow_motion'];
+        // v1.6.0: 随机掉落道具（含 fireball）
+        const types: PowerUpType[] = ['multi_ball', 'wide_paddle', 'slow_motion', 'fireball'];
         const t = types[Math.floor(Math.random() * types.length)];
         this.activatePowerUp(t);
     }
@@ -736,6 +817,7 @@ export class PinballEngine {
             radius: BALL_RADIUS,
             trail: [],
             active: true,
+            isFireball: false,
         });
     }
 
@@ -846,6 +928,11 @@ export class PinballEngine {
             ctx.restore();
         }
 
+        // v1.6.0: 激光束视觉
+        if (this._laserBeamActive > 0) {
+            this._drawLaserBeam(ctx);
+        }
+
         // 绘制精灵
         this._drawSpirits(ctx);
 
@@ -926,6 +1013,9 @@ export class PinballEngine {
                 ctx.fillText(String(brick.hp), x + w / 2, y + h / 2);
             }
 
+            // v1.6.0: 道具砖块图标（绘制在砖块中心）
+            this._drawPowerUpIcon(ctx, brick.type, x + w / 2, y + h / 2, Math.min(w, h));
+
             ctx.restore();
         }
     }
@@ -938,8 +1028,189 @@ export class PinballEngine {
             case 'explosive': return 'rgba(160,50,50,0.5)';
             case 'shield': return 'rgba(120,140,160,0.5)';
             case 'bonus': return 'rgba(160,140,50,0.5)';
+            case 'fireball': return 'rgba(255,100,20,0.6)';
+            case 'laser': return 'rgba(0,220,255,0.6)';
+            case 'multiball': return 'rgba(100,200,255,0.6)';
             default: return 'rgba(80,80,100,0.4)';
         }
+    }
+
+    /**
+     * v1.6.0: 道具砖块图标绘制
+     * @param ctx CanvasRenderingContext2D
+     * @param type 砖块类型
+     * @param cx 砖块中心 x
+     * @param cy 砖块中心 y
+     * @param size 砖块尺寸（用于计算图标大小）
+     */
+    private _drawPowerUpIcon(ctx: CanvasRenderingContext2D, type: BrickType, cx: number, cy: number, size: number) {
+        const iconSize = size * 0.32; // 图标占砖块尺寸的 32%
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        switch (type) {
+            case 'spirit_guard': {
+                // 精灵守护：发光蝴蝶形图标
+                const r = iconSize * 0.9;
+                ctx.fillStyle = 'rgba(251,146,60,0.85)';
+                ctx.shadowColor = 'rgba(251,146,60,0.9)';
+                ctx.shadowBlur = 6;
+                ctx.beginPath();
+                ctx.ellipse(cx - r * 0.5, cy, r * 0.7, r * 0.4, -0.3, 0, Math.PI * 2);
+                ctx.ellipse(cx + r * 0.5, cy, r * 0.7, r * 0.4, 0.3, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = 'rgba(253,230,138,0.9)';
+                ctx.beginPath();
+                ctx.arc(cx, cy, r * 0.3, 0, Math.PI * 2);
+                ctx.fill();
+                break;
+            }
+            case 'explosive': {
+                // 爆炸砖块：火焰/爆炸星形图标
+                const r = iconSize * 1.0;
+                ctx.fillStyle = 'rgba(248,113,113,0.85)';
+                ctx.shadowColor = 'rgba(248,113,113,0.9)';
+                ctx.shadowBlur = 5;
+                ctx.beginPath();
+                for (let i = 0; i < 8; i++) {
+                    const angle = (i * Math.PI * 2) / 8;
+                    const rr = i % 2 === 0 ? r : r * 0.5;
+                    const px = cx + Math.cos(angle) * rr;
+                    const py = cy + Math.sin(angle) * rr;
+                    if (i === 0) ctx.moveTo(px, py);
+                    else ctx.lineTo(px, py);
+                }
+                ctx.closePath();
+                ctx.fill();
+                // 中心亮点
+                ctx.fillStyle = 'rgba(255,230,150,0.9)';
+                ctx.beginPath();
+                ctx.arc(cx, cy, r * 0.25, 0, Math.PI * 2);
+                ctx.fill();
+                break;
+            }
+            case 'shield': {
+                // 盾牌砖块：六边形盾牌图标
+                const r = iconSize * 0.85;
+                ctx.fillStyle = 'rgba(148,163,184,0.75)';
+                ctx.shadowColor = 'rgba(148,163,184,0.6)';
+                ctx.shadowBlur = 4;
+                ctx.beginPath();
+                const sides = 6;
+                for (let i = 0; i < sides; i++) {
+                    const angle = (i * Math.PI * 2) / sides - Math.PI / 2;
+                    const px = cx + Math.cos(angle) * r;
+                    const py = cy + Math.sin(angle) * r;
+                    if (i === 0) ctx.moveTo(px, py);
+                    else ctx.lineTo(px, py);
+                }
+                ctx.closePath();
+                ctx.fill();
+                // 盾牌上的横线
+                ctx.strokeStyle = 'rgba(100,120,140,0.8)';
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(cx - r * 0.5, cy);
+                ctx.lineTo(cx + r * 0.5, cy);
+                ctx.stroke();
+                break;
+            }
+            case 'bonus': {
+                // 奖励砖块：菱形宝石图标
+                const r = iconSize * 0.9;
+                ctx.fillStyle = 'rgba(250,204,21,0.85)';
+                ctx.shadowColor = 'rgba(250,204,21,0.9)';
+                ctx.shadowBlur = 6;
+                ctx.beginPath();
+                ctx.moveTo(cx, cy - r);
+                ctx.lineTo(cx + r * 0.65, cy);
+                ctx.lineTo(cx, cy + r);
+                ctx.lineTo(cx - r * 0.65, cy);
+                ctx.closePath();
+                ctx.fill();
+                // 宝石高光
+                ctx.fillStyle = 'rgba(255,255,200,0.6)';
+                ctx.beginPath();
+                ctx.moveTo(cx, cy - r * 0.6);
+                ctx.lineTo(cx + r * 0.25, cy - r * 0.1);
+                ctx.lineTo(cx, cy + r * 0.2);
+                ctx.lineTo(cx - r * 0.25, cy - r * 0.1);
+                ctx.closePath();
+                ctx.fill();
+                break;
+            }
+            case 'fireball': {
+                // 火球砖块：火焰图标
+                const r = iconSize * 0.9;
+                ctx.fillStyle = 'rgba(255,120,20,0.85)';
+                ctx.shadowColor = 'rgba(255,150,0,0.9)';
+                ctx.shadowBlur = 6;
+                ctx.beginPath();
+                ctx.moveTo(cx, cy - r);
+                ctx.bezierCurveTo(cx + r * 0.6, cy - r * 0.3, cx + r * 0.7, cy + r * 0.4, cx, cy + r * 0.8);
+                ctx.bezierCurveTo(cx - r * 0.7, cy + r * 0.4, cx - r * 0.6, cy - r * 0.3, cx, cy - r);
+                ctx.fill();
+                // 火焰内焰
+                ctx.fillStyle = 'rgba(255,230,100,0.7)';
+                ctx.beginPath();
+                ctx.moveTo(cx, cy - r * 0.5);
+                ctx.bezierCurveTo(cx + r * 0.3, cy - r * 0.1, cx + r * 0.35, cy + r * 0.25, cx, cy + r * 0.45);
+                ctx.bezierCurveTo(cx - r * 0.35, cy + r * 0.25, cx - r * 0.3, cy - r * 0.1, cx, cy - r * 0.5);
+                ctx.fill();
+                break;
+            }
+            case 'laser': {
+                // 激光砖块：闪电/光束图标
+                const r = iconSize * 0.9;
+                ctx.strokeStyle = 'rgba(56,189,248,0.9)';
+                ctx.shadowColor = 'rgba(56,189,248,0.9)';
+                ctx.shadowBlur = 6;
+                ctx.lineWidth = 2.5;
+                ctx.lineCap = 'round';
+                // 垂直光束
+                ctx.beginPath();
+                ctx.moveTo(cx, cy - r);
+                ctx.lineTo(cx, cy + r);
+                ctx.stroke();
+                // 上下箭头
+                ctx.beginPath();
+                ctx.moveTo(cx, cy - r);
+                ctx.lineTo(cx - r * 0.3, cy - r * 0.5);
+                ctx.moveTo(cx, cy - r);
+                ctx.lineTo(cx + r * 0.3, cy - r * 0.5);
+                ctx.moveTo(cx, cy + r);
+                ctx.lineTo(cx - r * 0.3, cy + r * 0.5);
+                ctx.moveTo(cx, cy + r);
+                ctx.lineTo(cx + r * 0.3, cy + r * 0.5);
+                ctx.stroke();
+                break;
+            }
+            case 'multiball': {
+                // 多球砖块：三球图标
+                const r = iconSize * 0.4;
+                const offsets = [{ dx: 0, dy: -r * 0.9 }, { dx: -r * 0.75, dy: r * 0.45 }, { dx: r * 0.75, dy: r * 0.45 }];
+                for (const { dx, dy } of offsets) {
+                    const bx = cx + dx;
+                    const by = cy + dy;
+                    ctx.fillStyle = 'rgba(165,220,255,0.85)';
+                    ctx.shadowColor = 'rgba(165,220,255,0.7)';
+                    ctx.shadowBlur = 4;
+                    ctx.beginPath();
+                    ctx.arc(bx, by, r, 0, Math.PI * 2);
+                    ctx.fill();
+                    // 高光
+                    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+                    ctx.beginPath();
+                    ctx.arc(bx - r * 0.2, by - r * 0.2, r * 0.35, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                break;
+            }
+            // standard 类型无图标
+        }
+
+        ctx.restore();
     }
 
     private _drawBallTrail(ctx: CanvasRenderingContext2D, ball: Ball) {
@@ -950,7 +1221,10 @@ export class PinballEngine {
             const r = ball.radius * (i / ball.trail.length) * 0.8;
             ctx.beginPath();
             ctx.arc(ball.trail[i].x, ball.trail[i].y, r, 0, Math.PI * 2);
-            ctx.fillStyle = `rgba(255,255,180,${alpha})`;
+            // v1.6.0: 火球光痕为橙红色
+            ctx.fillStyle = ball.isFireball
+                ? `rgba(255,120,0,${alpha})`
+                : `rgba(255,255,180,${alpha})`;
             ctx.fill();
         }
         ctx.restore();
@@ -958,18 +1232,67 @@ export class PinballEngine {
 
     private _drawBall(ctx: CanvasRenderingContext2D, ball: Ball) {
         ctx.save();
-        const grad = ctx.createRadialGradient(
-            ball.pos.x - ball.radius * 0.3, ball.pos.y - ball.radius * 0.3, 1,
-            ball.pos.x, ball.pos.y, ball.radius
-        );
-        grad.addColorStop(0, '#FFFFFF');
-        grad.addColorStop(1, '#FDE68A');
+
+        if (ball.isFireball) {
+            // v1.6.0: 火球模式 — 橙红渐变 + 大范围发光
+            const r = ball.radius * 1.8;
+            ctx.shadowColor = 'rgba(255,120,0,1)';
+            ctx.shadowBlur = 20;
+            const fireGrad = ctx.createRadialGradient(
+                ball.pos.x, ball.pos.y, 0,
+                ball.pos.x, ball.pos.y, r
+            );
+            fireGrad.addColorStop(0, '#FFFFFF');
+            fireGrad.addColorStop(0.3, '#FFDD00');
+            fireGrad.addColorStop(0.6, '#FF8800');
+            fireGrad.addColorStop(1, 'rgba(255,50,0,0)');
+            ctx.beginPath();
+            ctx.arc(ball.pos.x, ball.pos.y, r, 0, Math.PI * 2);
+            ctx.fillStyle = fireGrad;
+            ctx.fill();
+            // 核心
+            ctx.beginPath();
+            ctx.arc(ball.pos.x, ball.pos.y, ball.radius, 0, Math.PI * 2);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fill();
+        } else {
+            // 普通球
+            const grad = ctx.createRadialGradient(
+                ball.pos.x - ball.radius * 0.3, ball.pos.y - ball.radius * 0.3, 1,
+                ball.pos.x, ball.pos.y, ball.radius
+            );
+            grad.addColorStop(0, '#FFFFFF');
+            grad.addColorStop(1, '#FDE68A');
+            ctx.beginPath();
+            ctx.arc(ball.pos.x, ball.pos.y, ball.radius, 0, Math.PI * 2);
+            ctx.fillStyle = grad;
+            ctx.shadowColor = 'rgba(253,230,138,0.8)';
+            ctx.shadowBlur = 12;
+            ctx.fill();
+        }
+        ctx.restore();
+    }
+
+    /** v1.6.0: 绘制激光束（从挡板位置发射的垂直光束） */
+    private _laserBeamActive = 0; // 剩余帧数
+
+    private _drawLaserBeam(ctx: CanvasRenderingContext2D) {
+        if (this._laserBeamActive <= 0) return;
+        this._laserBeamActive--;
+        const x = this.paddle.x;
+        const grad = ctx.createLinearGradient(x, 0, x, this.canvasH);
+        grad.addColorStop(0, 'rgba(56,189,248,0.9)');
+        grad.addColorStop(0.5, 'rgba(56,189,248,0.5)');
+        grad.addColorStop(1, 'rgba(56,189,248,0)');
+        ctx.save();
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 4;
+        ctx.shadowColor = 'rgba(56,189,248,1)';
+        ctx.shadowBlur = 15;
         ctx.beginPath();
-        ctx.arc(ball.pos.x, ball.pos.y, ball.radius, 0, Math.PI * 2);
-        ctx.fillStyle = grad;
-        ctx.shadowColor = 'rgba(253,230,138,0.8)';
-        ctx.shadowBlur = 12;
-        ctx.fill();
+        ctx.moveTo(x, this.paddle.y - this.paddle.height / 2);
+        ctx.lineTo(x, 0);
+        ctx.stroke();
         ctx.restore();
     }
 
