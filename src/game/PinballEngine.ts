@@ -137,6 +137,7 @@ export class PinballEngine {
     private bgImage: HTMLImageElement | null = null;
     private bgImageLoaded = false;
     private offscreenCanvas: HTMLCanvasElement | null = null;
+    private edgeCanvas: HTMLCanvasElement | null = null;  // Sobel 轮廓画布
 
     // 渲染 Canvas
     private canvasRef: React.RefObject<HTMLCanvasElement | null> | null = null;
@@ -201,6 +202,8 @@ export class PinballEngine {
             offCtx.drawImage(this.bgImage!, 0, 0);
             const imageData = offCtx.getImageData(0, 0, this.bgImage!.width, this.bgImage!.height);
             this._generateBricks(imageData);
+            // 生成轮廓边缘覆盖层（暗色砖块上显示背景图轮廓线）
+            this.edgeCanvas = this._computeEdgeOverlay(this.bgImage!, this.canvasW, this.canvasH);
         };
         this.bgImage.onerror = (e) => {
             console.error('[PinballEngine] ❌ bgImage failed to load:', this.config.bgImageSrc, e);
@@ -254,6 +257,84 @@ export class PinballEngine {
             }
         }
         console.log('[PinballEngine] Fallback bricks generated:', this.bricks.length);
+    }
+
+    /**
+     * 计算 Sobel 边缘覆盖层（canvas 坐标系，白色边缘线 + 透明背景）
+     * 以 1/4 分辨率计算，缩放输出节省内存
+     */
+    private _computeEdgeOverlay(img: HTMLImageElement, W: number, H: number): HTMLCanvasElement {
+        const SCALE = 4; // 降采样倍率（计算开销降低16倍）
+        const sw = Math.ceil(W / SCALE);
+        const sh = Math.ceil(H / SCALE);
+
+        // 将图片按 letterbox 比例绘制到低分辨率 temp canvas
+        const temp = document.createElement('canvas');
+        temp.width = sw;
+        temp.height = sh;
+        const tc = temp.getContext('2d', { willReadFrequently: true })!;
+
+        const imgRatio = img.width / img.height;
+        const canvasRatio = W / H;
+        let dw: number, dh: number, dx: number, dy: number;
+        if (imgRatio > canvasRatio) {
+            dw = sw; dh = sw / imgRatio; dx = 0; dy = (sh - dh) / 2;
+        } else {
+            dh = sh; dw = sh * imgRatio; dx = (sw - dw) / 2; dy = 0;
+        }
+        tc.fillStyle = '#000';
+        tc.fillRect(0, 0, sw, sh);
+        tc.drawImage(img, 0, 0, img.width, img.height, dx, dy, dw, dh);
+
+        const { data } = tc.getImageData(0, 0, sw, sh);
+
+        // 灰度化
+        const gray = new Float32Array(sw * sh);
+        for (let i = 0; i < sw * sh; i++) {
+            gray[i] = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+        }
+
+        // Sobel
+        const edges = new Float32Array(sw * sh);
+        let maxEdge = 0;
+        for (let y = 1; y < sh - 1; y++) {
+            for (let x = 1; x < sw - 1; x++) {
+                const gx = -gray[(y - 1) * sw + (x - 1)] + gray[(y - 1) * sw + (x + 1)]
+                    - 2 * gray[y * sw + (x - 1)] + 2 * gray[y * sw + (x + 1)]
+                    - gray[(y + 1) * sw + (x - 1)] + gray[(y + 1) * sw + (x + 1)];
+                const gy = -gray[(y - 1) * sw + (x - 1)] - 2 * gray[(y - 1) * sw + x] - gray[(y - 1) * sw + (x + 1)]
+                    + gray[(y + 1) * sw + (x - 1)] + 2 * gray[(y + 1) * sw + x] + gray[(y + 1) * sw + (x + 1)];
+                edges[y * sw + x] = Math.sqrt(gx * gx + gy * gy);
+                if (edges[y * sw + x] > maxEdge) maxEdge = edges[y * sw + x];
+            }
+        }
+
+        // 将边缘写入低分辨率 canvas（白色线 + alpha）
+        const edgeLow = document.createElement('canvas');
+        edgeLow.width = sw;
+        edgeLow.height = sh;
+        const elCtx = edgeLow.getContext('2d')!;
+        const elData = elCtx.getImageData(0, 0, sw, sh);
+        const threshold = maxEdge * 0.12;
+        for (let i = 0; i < sw * sh; i++) {
+            if (edges[i] > threshold) {
+                const b = Math.min(255, (edges[i] / maxEdge) * 380);
+                elData.data[i * 4] = b;
+                elData.data[i * 4 + 1] = b;
+                elData.data[i * 4 + 2] = b;
+                elData.data[i * 4 + 3] = Math.min(220, b * 1.4);
+            }
+        }
+        elCtx.putImageData(elData, 0, 0);
+
+        // 放大到全尺寸 canvas 输出
+        const out = document.createElement('canvas');
+        out.width = W;
+        out.height = H;
+        const outCtx = out.getContext('2d')!;
+        outCtx.imageSmoothingEnabled = false;
+        outCtx.drawImage(edgeLow, 0, 0, W, H);
+        return out;
     }
 
     /** 开始游戏循环 */
@@ -745,6 +826,14 @@ export class PinballEngine {
         // 绘制砖块
         this._drawBricks(ctx);
 
+        // 边缘轮廓覆盖层：在砖块区域叠加背景图轮廓线（暗色砖块上可见主体轮廓）
+        if (this.edgeCanvas) {
+            ctx.save();
+            ctx.globalAlpha = 0.4;
+            ctx.drawImage(this.edgeCanvas, 0, 0, W, this.brickAreaH, 0, 0, W, this.brickAreaH);
+            ctx.restore();
+        }
+
         // 绘制 Ball Saver 护网
         if (this.ballSaverActive) {
             ctx.save();
@@ -796,29 +885,29 @@ export class PinballEngine {
             const h = this.brickH - 1;
 
             ctx.save();
-            // 砖块底色（不透明，遮住背景）
+            // 砖块底色：暗黑/暗灰，完全不透明，用微弱色调区分类型
             switch (brick.type) {
                 case 'standard':
-                    ctx.fillStyle = 'rgba(139,92,246,0.85)'; // 紫色半透明但不透背景
+                    ctx.fillStyle = '#1a1a2e'; // 深蓝黑
                     break;
                 case 'tough':
-                    ctx.fillStyle = 'rgba(59,130,246,0.9)'; // 蓝色高亮
+                    ctx.fillStyle = '#16213e'; // 深蓝
                     break;
                 case 'spirit_guard':
-                    ctx.fillStyle = 'rgba(251,146,60,0.9)'; // 橙色
-                    ctx.shadowColor = '#FB923C';
-                    ctx.shadowBlur = 8;
+                    ctx.fillStyle = '#1e1418'; // 深棕黑
+                    ctx.shadowColor = 'rgba(251,146,60,0.4)';
+                    ctx.shadowBlur = 4;
                     break;
                 case 'explosive':
-                    ctx.fillStyle = 'rgba(239,68,68,0.9)'; // 红色
+                    ctx.fillStyle = '#1e1212'; // 深红黑
                     break;
                 case 'shield':
-                    ctx.fillStyle = 'rgba(148,163,184,0.85)'; // 灰色
+                    ctx.fillStyle = '#1a1e24'; // 深钢灰
                     break;
                 case 'bonus':
-                    ctx.fillStyle = 'rgba(250,204,21,0.9)'; // 金色
-                    ctx.shadowColor = '#FACC15';
-                    ctx.shadowBlur = 6;
+                    ctx.fillStyle = '#1e1b10'; // 深金黑
+                    ctx.shadowColor = 'rgba(250,204,21,0.3)';
+                    ctx.shadowBlur = 3;
                     break;
             }
             ctx.fillRect(x, y, w, h);
@@ -843,13 +932,13 @@ export class PinballEngine {
 
     private _brickBorderColor(type: BrickType): string {
         switch (type) {
-            case 'standard': return 'rgba(167,139,250,0.6)';
-            case 'tough': return '#60A5FA';
-            case 'spirit_guard': return '#FDBA74';
-            case 'explosive': return '#FCA5A5';
-            case 'shield': return '#CBD5E1';
-            case 'bonus': return '#FDE047';
-            default: return 'rgba(255,255,255,0.3)';
+            case 'standard': return 'rgba(100,100,140,0.5)';
+            case 'tough': return 'rgba(60,100,160,0.6)';
+            case 'spirit_guard': return 'rgba(180,100,50,0.5)';
+            case 'explosive': return 'rgba(160,50,50,0.5)';
+            case 'shield': return 'rgba(120,140,160,0.5)';
+            case 'bonus': return 'rgba(160,140,50,0.5)';
+            default: return 'rgba(80,80,100,0.4)';
         }
     }
 

@@ -45,6 +45,9 @@ export function PinballGame({ onBack }: PinballGameProps) {
     // 始终持有最新的 startEngine / startTimer，避免 stale closure
     const startEngineRef = useRef<() => void>(() => {});
     const startTimerRef = useRef<() => void>(() => {});
+    // v1.5.2: livesRef 解决 onBallLost closure 过期问题
+    const livesRef = useRef(engineLives);
+    useEffect(() => { livesRef.current = engineLives; }, [engineLives]);
 
     // ─── 获取关卡配置 ───────────────────────────────────────
 
@@ -102,16 +105,17 @@ export function PinballGame({ onBack }: PinballGameProps) {
 
             onBallLost: () => {
                 if (gameEndedRef.current) return;
-                // v1.5.1: 球丢失时减少全局生命
-                const newLives = engineLives - 1;
-                setEngineLives(newLives);
+                // v1.5.2: 使用 livesRef 而非 stale closure 的 engineLives
+                livesRef.current = livesRef.current - 1;
+                setEngineLives(livesRef.current);
                 setBallsLeft(prev => prev - 1);
 
-                if (newLives <= 0) {
+                if (livesRef.current <= 0) {
                     // 生命耗尽 → 游戏失败
                     gameEndedRef.current = true;
                     setGameOver('lost');
-                    endGame(false, 0, 0);
+                    const eng = engineRef.current;
+                    endGame(false, eng?.currentRevealedPercent ?? 0, eng?.currentTimeElapsed ?? 0);
                 }
             },
 
@@ -255,23 +259,21 @@ export function PinballGame({ onBack }: PinballGameProps) {
             {!gameOver && !showCountdown && (
                 <div className="absolute top-0 left-0 right-0 z-20 pt-safe px-4 pt-3 pb-2 bg-gradient-to-b from-slate-950/90 to-transparent pointer-events-none">
                     <div className="flex items-center justify-between">
-                        {/* 生命（右上角，与其他模式一致） */}
-                        <div className="flex items-center">
-                            <LivesDisplay />
-                        </div>
-
-                        {/* 时间 */}
+                        {/* 左侧：时间倒计时 */}
                         <div className={`font-black text-lg tracking-widest transition-colors ${
                             isWarning ? 'text-red-400 animate-pulse' : 'text-white'
                         }`}>
                             {formatTime(timeLeft)}
                         </div>
 
-                        {/* 解锁进度 */}
-                        <div className="text-right">
+                        {/* 中间：解锁进度 */}
+                        <div className="text-center">
                             <span className="text-yellow-400 font-black text-sm">{pct}%</span>
                             <span className="text-slate-500 text-xs ml-1">REVEAL</span>
                         </div>
+
+                        {/* 右侧：生命（与其他模式一致） */}
+                        <LivesDisplay />
                     </div>
 
                     {/* 进度条 */}

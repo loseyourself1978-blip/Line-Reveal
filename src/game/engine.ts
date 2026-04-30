@@ -494,7 +494,26 @@ export class GameEngine {
             else this.ctx.globalAlpha = 1.0;
             this.ctx.fillStyle = '#000000';
             this.ctx.fill();
+
             this.ctx.restore();
+
+            // 3b. 在迷雾区域内叠加 Sobel 轮廓线（screen 混合：黑底不影响，白色边缘线透过）
+            if (this.blurredBgCanvas.width > 0 && this.blurredBgCanvas.height > 0) {
+                this.ctx.save();
+                // 裁剪到 activePolygon 范围
+                this.ctx.beginPath();
+                this.ctx.moveTo(this.activePolygon[0].x, this.activePolygon[0].y);
+                for (let i = 1; i < this.activePolygon.length; i++) {
+                    this.ctx.lineTo(this.activePolygon[i].x, this.activePolygon[i].y);
+                }
+                this.ctx.closePath();
+                this.ctx.clip();
+                // screen 混合：src 黑色(0,0,0)不影响底层，亮色边缘线叠加到迷雾上
+                this.ctx.globalCompositeOperation = 'screen';
+                this.ctx.globalAlpha = 0.6;
+                this.ctx.drawImage(this.blurredBgCanvas, 0, 0, width, height);
+                this.ctx.restore();
+            }
         }
         
         // 4. 绘制划线
