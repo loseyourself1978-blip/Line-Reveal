@@ -14,7 +14,11 @@ import { LivesDisplay } from './LivesDisplay';
  * - PinballConfig 使用 spiritGuardRatio/shieldEnabled 而非 includeSpirits/includeShields
  */
 
-export function PinballGame() {
+interface PinballGameProps {
+    onBack?: () => void;
+}
+
+export function PinballGame({ onBack }: PinballGameProps = {}) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const engineRef = useRef<PinballEngine | null>(null);
     const { currentLevel, endGame } = useGame();

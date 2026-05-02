@@ -105,8 +105,8 @@ export interface FallingPowerUp {
     x: number;
     y: number;
     pathSize: number;
-    pathX: number;
-    pathY: number;
+    pathX: Float32Array;
+    pathY: Float32Array;
     pathIndex: number;
     pathSizeTotal: number;
 }
@@ -195,40 +195,6 @@ class SpatialGrid {
 }
 
 // ═══════════════════════════════════════════════════════════════
-// AUDIO POOL (Performance Optimization)
-// ═══════════════════════════════════════════════════════════════
-
-class AudioPool {
-    private pool: HTMLAudioElement[] = [];
-    private poolSize = 3;
-
-    constructor(poolSize: number) {
-        this.poolSize = poolSize;
-    }
-
-    play(src: string) {
-        let audio: HTMLAudioElement | undefined;
-        for (const a of this.pool) {
-            if (a.paused || a.ended) {
-                audio = a;
-                break;
-            }
-        }
-        if (!audio) {
-            if (this.pool.length < this.poolSize) {
-                audio = new Audio(src);
-                this.pool.push(audio);
-            } else {
-                audio = this.pool[0];
-            }
-        }
-        audio.src = src;
-        audio.currentTime = 0;
-        audio.play().catch(() => {});
-    }
-}
-
-// ═══════════════════════════════════════════════════════════════
 // PINBALL ENGINE
 // ═══════════════════════════════════════════════════════════════
 
@@ -262,6 +228,9 @@ export class PinballEngine {
     // Target paddle X
     private targetPaddleX: number | null = null;
 
+    // Ball launched flag (fix: don't lose immediately on init)
+    private _ballEverLaunched = false;
+
     // Callbacks
     private onWon: (() => void) | null = null;
     private onLost: (() => void) | null = null;
@@ -279,7 +248,6 @@ export class PinballEngine {
 
     // Spatial grid (4x6)
     private spatialGrid!: SpatialGrid;
-    private candidateBuffer: number[] = [];
 
     // Incremental revealed count (performance)
     private _revealedCount = 0;
@@ -290,9 +258,6 @@ export class PinballEngine {
     private _brickPixelY!: Int32Array;
     private _brickPixelRight!: Int32Array;
     private _brickPixelBottom!: Int32Array;
-
-    // Audio pool
-    private audioPool!: AudioPool;
 
     // Haptic throttle
     private _lastHapticTime = 0;
@@ -341,9 +306,6 @@ export class PinballEngine {
 
         // Spatial grid init
         this.spatialGrid = new SpatialGrid(SPACE_GRID_COLS, SPACE_GRID_ROWS, this.canvasW, this.canvasH * 0.65);
-
-        // Audio pool
-        this.audioPool = new AudioPool(3);
     }
 
     init(config: PinballConfig) {
@@ -377,6 +339,7 @@ export class PinballEngine {
         this._ultimateExplosionParticles = [];
         this._showTapToContinue = false;
         this._pulsePhase = 0;
+        this._ballEverLaunched = false; // Reset ball launched flag
 
         // Canvas dimensions
         this.canvasW = canvas.width;
@@ -393,7 +356,7 @@ export class PinballEngine {
             this._prepareBlurredBg();
             this._initRevealedCanvas();
             this._generateBricks();
-            this.render();
+            this._render();
         };
 
         // Setup paddle
@@ -605,6 +568,7 @@ export class PinballEngine {
                     y: Math.sin(angle) * speed
                 };
                 ball.active = true;
+                this._ballEverLaunched = true; // Mark ball as launched
                 this._playSFX('tok');
                 this._tryHaptic('light');
             }
@@ -863,7 +827,6 @@ export class PinballEngine {
 
             // Query candidates using spatial grid
             const candidates = this.spatialGrid.queryCandidates(ball.pos.x, ball.pos.y, ball.radius);
-            this.candidateBuffer = candidates;
 
             for (const idx of candidates) {
                 const brick = this.bricks[idx];
@@ -1177,16 +1140,18 @@ export class PinballEngine {
         // Update power-ups
         this._updatePowerUps(dt);
 
-        // Check ball loss
-        const activeBalls = this.balls.filter(b => b.active);
-        if (activeBalls.length === 0 && this.balls.length > 0) {
-            this.balls = [];
-            this.ballsRemaining--;
+        // Check ball loss (only if ball has ever been launched)
+        if (this._ballEverLaunched) {
+            const activeBalls = this.balls.filter(b => b.active);
+            if (activeBalls.length === 0 && this.balls.length > 0) {
+                this.balls = [];
+                this.ballsRemaining--;
 
-            if (this.ballsRemaining <= 0) {
-                this._lose();
-            } else {
-                this._respawnBall();
+                if (this.ballsRemaining <= 0) {
+                    this._lose();
+                } else {
+                    this._respawnBall();
+                }
             }
         }
     }

@@ -1,7 +1,7 @@
 import { useGame } from '../hooks/useGame';
 
 /**
- * 命数显示组件（v1.3.1 精简版，无冷却机制）
+ * 命数显示组件（v1.10.0 支持外部传入命数）
  *
  * PRD 规格：
  * - 命数 ≤ 5：显示 5 个 SVG 红桃心（实心=有命，空心=无命）
@@ -10,11 +10,11 @@ import { useGame } from '../hooks/useGame';
  *
  * 位置：屏幕右上角，由 HUD 绝对定位注入（top-12 right-4）
  * v1.3.1 Bugfix: 添加 z-50 确保命心在 Canvas 之上
- * 不包含：冷却倒计时
+ * v1.10.0: 支持外部传入 lives/maxLives props
  */
-export function LivesDisplay() {
+export function LivesDisplay({ lives, maxLives }: { lives?: number; maxLives?: number } = {}) {
     const { engineLives } = useGame();
-    const count = engineLives ?? 5; // 默认5命
+    const count = lives ?? engineLives ?? maxLives ?? 5;
 
     if (count > 10) {
         return (
