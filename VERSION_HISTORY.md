@@ -4,6 +4,225 @@
 
 ---
 
+## v1.7.0 — 2026-04-30
+
+**版本号**: MARKETING_VERSION: 1.1.0 / BUILD: 18
+**Git commit**: (待提交)
+**基于**: v1.6.4
+
+**背景**
+道具拾取后游戏仍然缓慢卡顿近乎停滞。v1.6.4 的 timer 去重修复了逻辑泄漏，但每帧仍存在大量重复计算开销。
+
+### 性能重构（消除每帧 O(n) 开销）
+
+1. **砖块像素坐标预计算（Int32Array）**
+   - 初始化时预计算 `brickPixelX`、`brickPixelY`、`brickPixelRight`、`brickPixelBottom`
+   - 消除每帧 `_drawBricks`、`_checkBrickCollisions` 中 600×2 次 `gridX * brickW` 乘法
+   - 使用 `Int32Array` 替代 `number[]`，内存紧凑、访问快
+
+2. **砖块碰撞检测空间分区（4×6 Grid）**
+   - 将画布划分为 4 列 × 6 行 = 24 个网格单元
+   - 每帧球碰撞只检测同网格内的砖块候选（约 600/24 = 25 个，**减少 96% 砖块检测量**）
+   - `_checkBrickCollisionsSpatial()` 替代原 `_checkBrickCollisions()`
+
+3. **精灵脉冲预计算**
+   - `spirit.pulsePhase` 每帧更新一次：`0.7 + 0.3 * Math.sin(animTick * 6)`
+   - `_drawSpirits()` 直接使用 `spirit.pulsePhase`，避免每精灵每帧调用 `Math.sin`
+
+4. **掉落道具路径坐标缓存**
+   - `FallingPowerUp` 新增 `pathSize`、`pathX`、`pathY` 字段
+   - `_update()` 中更新，`_drawFallingPowerUps()` 直接使用，消除每帧 3 次 `arc()` 路径计算
+
+5. **挡板边界值缓存**
+   - `_paddleHalfW`、`_paddleTop`、`_paddleBottom` 缓存
+   - 挡板宽度变化时调用 `_updatePaddleCache()` 同步更新
+   - `_checkPaddleCollision`、`_checkPaddlePowerUpCollision` 直接使用缓存值
+
+6. **道具计时器优化（expiresAt 时间戳）**
+   - `remainingMs: number` → `expiresAt: number`
+   - 每帧检查 `now >= expiresAt` 替代 `remainingMs -= dt * 1000`
+   - 消除每次减法运算
+
+7. **渲染循环 for-loop 替换 forEach**
+   - `_drawBricks`、`_update` 热路径全部用 `for (let i = 0)` 替代 `.forEach()`
+   - 避免 forEach 的函数调用开销
+
+8. **Canvas 渲染优化**
+   - `_drawPowerUpIcon` 统一使用 `0, 6.283185` 替代 `0, Math.PI * 2`（避免乘法）
+   - `_drawBricks` 批量设置 `textBaseline = 'middle'`（减少状态切换）
+
+**修改文件**
+- `src/game/PinballEngine.ts`: 全面重构，v1.7.0
+
+**自动化测试**
+- `tests/test-v1.6.4.cjs`: 更新至 90 项，v1.7.0 新特性全部覆盖
+
+**构建**
+- Vite build ✅ (~353KB JS) | cap sync ios ✅ | xcodebuild ✅ BUILD SUCCEEDED
+
+---
+
+## v1.6.4 — 2026-04-30
+
+**版本号**: MARKETING_VERSION: 1.1.0 / BUILD: 17
+**Git commit**: (待提交)
+**基于**: v1.6.3
+
+**背景**
+道具拾取越多游戏越慢直至停滞。根因：道具叠加导致 timer 累积、ball.trail 泄漏、fireball setTimeout 冲突、多球无上限。
+
+### 性能修复
+
+1. **道具叠加防护**
+   - 同类型道具激活时，先清除旧 timer（如 wide_paddle 重复拾取只保留最新的 8 秒）
+   - `activatePowerUp()` 中每个 case 都添加 `filter(p => p.type === 'xxx')` 去重
+   - fireball 特殊处理：保存 `_fireballTimer`，重复激活时 `clearTimeout` 旧 timer
+
+2. **ball.trail 内存泄漏修复**
+   - 球落底时：`ball.trail = []`，避免大量 Point 对象累积
+
+3. **多球上限 MAX_BALLS=6**
+   - `multi_ball` 激活时检查场上活跃球数，超过上限则忽略
+
+4. **respawnBall 重置道具系统**
+   - retry 时清除 `activePowerUps`、`fallingPowerUps`，重置挡板宽度，清除 fireball timer
+
+### 新增功能：难度曲线 + 负面道具
+
+5. **新增负面道具类型**
+   - `short_paddle`：挡板宽度 × 0.65，持续 8 秒，红色向下箭头标识
+   - `speed_up`：球速 × 1.35，持续 10 秒，橙色闪电标识
+
+6. **难度曲线**
+   - **高级关（Lv 16-23）**：`shortPaddleRatio=3%`，`speedUpRatio=3%`，30% 概率出负面道具
+   - **专家关（Lv 24-30）**：`shortPaddleRatio=4%`，`speedUpRatio=4%`，40% 概率出负面道具
+   - 正面道具（bonus/fireball/laser/multiball）比例在高级/专家关降低
+
+7. **BrickLayout 新增负面砖块类型**
+   - `BrickType` 新增 `'short_paddle'`、`'speed_up'`
+   - `BrickLayoutConfig` 新增 `shortPaddleRatio`、`speedUpRatio`
+   - 砖块边框：short_paddle 红色，speed_up 橙色（警告色）
+
+8. **砖块 HP 难度调整**
+   - 专家关 tough 砖块 HP=3（原高级关就已是 3）
+
+**修改文件**
+- `src/game/PinballEngine.ts`: 性能修复、负面道具、难度曲线
+- `src/game/BrickLayout.ts`: 负面砖块类型支持
+- `src/components/PinballGame.tsx`: 版本注释
+- `src/data/pinball-levels.ts`: 版本注释
+
+**新增测试**
+- `tests/test-v1.6.4.cjs`: 55 项自动化测试全部通过
+
+**构建**
+- Vite build ✅ (~351KB JS) | cap sync ios ✅ | xcodebuild ✅ BUILD SUCCEEDED
+
+---
+
+## v1.6.3 — 2026-04-30
+
+**版本号**: MARKETING_VERSION: 1.1.0 / BUILD: 17
+**Git commit**: (待提交)
+**基于**: v1.6.2
+
+**背景**
+Pinball 模式多球/火球同时激活时仍然卡顿近乎停滞。根因：Canvas 2D `ctx.shadowBlur` 在大量绘制时极其昂贵，且部分图标使用了复杂 bezier 曲线。
+
+**性能优化（深度）**
+
+1. **`_drawPowerUpIcon` 全面优化**
+   - 问题：每帧遍历 600 块砖，每块都调用 `shadowBlur` + 复杂路径绘制
+   - 修复：移除所有 `shadowBlur`，简化所有图标：
+     - `spirit_guard` 蝴蝶形(ellipse) → 简单圆形叠加
+     - `explosive` 8角星(16点 bezier) → 双重圆形
+     - `shield` 六边形 → 圆形 + 横线
+     - `bonus` 菱形(bezier) → 圆形 + 高光圆
+     - `fireball` bezier火焰 → 3层圆形叠加
+     - `laser` 折线+箭头 → 垂直线 + 圆点
+     - `multiball` 带高光小球 → 3个简单小圆
+
+2. **`_drawSpirits` 移除 shadowBlur**
+   - 问题：每个精灵每帧 shadowBlur 开销
+   - 修复：改用透明度叠加实现发光效果
+
+3. **`_drawPaddle` 移除 shadowBlur + createLinearGradient**
+   - 修复：移除每帧 gradient 创建，改用分段 `fillRect` 绘制色带
+
+4. **`_drawLaserBeam` 移除 shadowBlur + createLinearGradient**
+   - 修复：改用多层半透明线条叠加实现发光效果
+
+5. **Ball Saver 移除 createLinearGradient**
+   - 修复：改用 3 段 `fillRect`
+
+6. **`_drawFallingPowerUps` 移除外层 glow arc**
+   - 修复：移除背景发光圆，直接绘制道具主体
+
+7. **`_drawFallingPowerUpIcon` emoji → 纯形状**
+   - 问题：emoji 文字渲染在 Canvas 2D 中昂贵
+   - 修复：全部改为 Canvas 2D 几何形状（无 `fillText`）
+
+**修改文件**
+- `src/game/PinballEngine.ts`: 全部性能优化，版本头更新为 v1.6.3
+- `src/components/PinballGame.tsx`: 版本注释更新为 v1.6.3
+
+**测试**
+- 新增 `tests/test-v1.6.3.cjs`: 33 项自动化测试全部通过
+  - 性能验证：shadowBlur/ellipse/bezier/createLinearGradient/emoji 移除
+  - 功能验证：掉落道具系统完整，fireball/laser/multiball 正确触发
+
+**构建**
+- Vite build ✅ (~347KB JS) | cap sync ios ✅ | xcodebuild ✅ BUILD SUCCEEDED
+
+---
+
+## v1.6.2 — 2026-04-30
+
+**版本号**: MARKETING_VERSION: 1.1.0 / BUILD: 17
+**Git commit**: (待提交)
+**基于**: v1.6.0/v1.6.1
+
+**背景**
+修复 Pinball 模式性能问题 + 新增道具掉落与拾取机制。
+
+**性能优化**
+1. **火球渲染简化** (`src/game/PinballEngine.ts`)
+   - 问题: 每帧 createRadialGradient + shadowBlur=20 导致 iOS 上帧率崩溃
+   - 修复: 移除 createRadialGradient，改用简单圆形叠加（3层：外层橙红、中层橙黄、核心白）
+   - 移除火球 shadowBlur，改为纯色圆形叠加
+   - 移除普通球的 RadialGradient，改用简单高光点
+
+2. **光痕渲染优化** (`_drawBallTrail`)
+   - 移除 trail 的 shadowBlur（每个节点每帧都调用，极昂贵）
+   - 火球 trail 减少节点数（6节点 vs 12节点）
+   - 稀疏采样减少绘制节点
+
+**新增功能**
+3. **道具掉落与拾取机制** (`PinballEngine.ts`)
+   - 新增 `FallingPowerUp` 接口：x, y, vy, type, radius, alive, maxLifeMs, ageMs
+   - 新增 `fallingPowerUps` 数组管理所有掉落道具
+   - 消除特殊砖块（fireball/laser/multiball/bonus）时生成掉落道具
+   - 道具以 120-180 px/s 速度下落
+   - 玩家需用挡板接住道具才生效
+   - 道具最大存活时间 8 秒，超时消失
+   - 道具绘制：圆角矩形背景 + 发光效果 + 简化图标
+
+4. **道具激活逻辑修改**
+   - `activatePowerUp('fireball')`: 所有场上球变为火球，持续 5 秒
+   - `activatePowerUp('laser_beam')`: 消除挡板位置整列砖块
+   - `activatePowerUp('multi_ball')`: 生成 2 个额外球
+   - `activatePowerUp('wide_paddle')`: 挡板宽度 1.5x，持续 8 秒
+   - `activatePowerUp('slow_motion')`: 慢动作 0.6x，持续 5 秒
+
+**修改文件**
+- `src/game/PinballEngine.ts`: 性能优化 + 掉落道具系统 + 新接口
+- `src/components/PinballGame.tsx`: 版本注释更新
+
+**测试**
+- 新增 `tests/test-v1.6.2.cjs`: 16 项自动化测试全部通过
+
+---
+
 ## v1.6.0 — 2026-04-30
 
 **版本号**: MARKETING_VERSION: 1.1.0 / BUILD: 15

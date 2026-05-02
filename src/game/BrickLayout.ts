@@ -1,14 +1,14 @@
 /**
- * BrickLayout.ts — v1.5.0
+ * BrickLayout.ts — v1.10.0
  * 
- * 基于背景图主体轮廓生成砖块布局（Pinball Reveal 专用）
+ * 基于背景图 Sobel 边缘检测生成自适应砖块布局（Pinball Reveal 专用）
  * 
  * 决策记录（2026-04-25）：
  * - Q3: Shield 从第6关开始出现
  * - Q5: 下采样分辨率 20×30（细节更丰富）
  */
 
-export type BrickType = 'standard' | 'tough' | 'spirit_guard' | 'explosive' | 'shield' | 'bonus' | 'fireball' | 'laser' | 'multiball' | 'empty';
+export type BrickType = 'standard' | 'tough' | 'spirit_guard' | 'explosive' | 'shield' | 'bonus' | 'empty';
 
 export interface BrickDef {
     id: string;
@@ -29,13 +29,10 @@ export interface BrickLayoutConfig {
     toughEnabled: boolean;      // levelId >= 6
     explosiveRatio: number;     // 0.05~0.15
     bonusRatio: number;         // 0.03~0.08
-    fireballRatio?: number;     // v1.6.0: 火球砖块比例
-    laserRatio?: number;        // v1.6.0: 激光砖块比例
-    multiballRatio?: number;    // v1.6.0: 多球砖块比例
 }
 
 /** Sobel 边缘检测（从 engine.ts 提取的独立函数） */
-function applySobel(data: Uint8ClampedArray, width: number, height: number): Float32Array {
+function detectEdges(data: Uint8ClampedArray, width: number, height: number): Float32Array {
     const magnitude = new Float32Array(width * height);
     for (let y = 1; y < height - 1; y++) {
         for (let x = 1; x < width - 1; x++) {
@@ -44,14 +41,14 @@ function applySobel(data: Uint8ClampedArray, width: number, height: number): Flo
                 const i = (py * width + px) * 4;
                 return 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
             };
-            const gx =
+            const kernelX =
                 -gray(x - 1, y - 1) + gray(x + 1, y - 1) +
                 -2 * gray(x - 1, y) + 2 * gray(x + 1, y) +
                 -gray(x - 1, y + 1) + gray(x + 1, y + 1);
-            const gy =
+            const kernelY =
                 -gray(x - 1, y - 1) - 2 * gray(x, y - 1) - gray(x + 1, y - 1) +
                 gray(x - 1, y + 1) + 2 * gray(x, y + 1) + gray(x + 1, y + 1);
-            magnitude[y * width + x] = Math.sqrt(gx * gx + gy * gy);
+            magnitude[y * width + x] = Math.sqrt(kernelX * kernelX + kernelY * kernelY);
         }
     }
     return magnitude;
@@ -86,7 +83,7 @@ export function generateBrickLayout(
     const smallData = ctx.getImageData(0, 0, gridW, gridH);
 
     // 2. Sobel 边缘检测
-    const edgeMag = applySobel(smallData.data, gridW, gridH);
+    const edgeMag = detectEdges(smallData.data, gridW, gridH);
 
     // 3. 计算亮度均值，判断每格是否属于"主体区域"
     const brightness = new Float32Array(gridW * gridH);
@@ -165,16 +162,13 @@ export function generateBrickLayout(
         [contentCells[i], contentCells[j]] = [contentCells[j], contentCells[i]];
     }
 
-    // 计算各类型数量（v1.6.0: 新增 fireball/laser/multiball）
+    // 计算各类型数量
     const spiritGuardCount = config.spiritGuardRatio > 0
         ? Math.floor(totalContent * config.spiritGuardRatio)
         : 0;
     const explosiveCount = Math.floor(totalContent * config.explosiveRatio);
     const bonusCount = Math.floor(totalContent * config.bonusRatio);
     const toughCount = config.toughEnabled ? Math.floor(totalContent * 0.15) : 0;
-    const fireballCount = Math.floor(totalContent * (config.fireballRatio ?? 0.03));
-    const laserCount = Math.floor(totalContent * (config.laserRatio ?? 0.03));
-    const multiballCount = Math.floor(totalContent * (config.multiballRatio ?? 0.03));
 
     // 分配索引
     let idx = 0;
@@ -185,12 +179,6 @@ export function generateBrickLayout(
     const bonusSet = new Set(contentCells.slice(idx, idx + bonusCount));
     idx += bonusCount;
     const toughSet = new Set(contentCells.slice(idx, idx + toughCount));
-    idx += toughCount;
-    const fireballSet = new Set(contentCells.slice(idx, idx + fireballCount));
-    idx += fireballCount;
-    const laserSet = new Set(contentCells.slice(idx, idx + laserCount));
-    idx += laserCount;
-    const multiballSet = new Set(contentCells.slice(idx, idx + multiballCount));
 
     // 生成内容砖块
     for (const cellIdx of contentCells) {
@@ -208,12 +196,6 @@ export function generateBrickLayout(
         } else if (toughSet.has(cellIdx)) {
             type = 'tough';
             hp = levelId >= 16 ? 3 : 2;
-        } else if (fireballSet.has(cellIdx)) {
-            type = 'fireball';
-        } else if (laserSet.has(cellIdx)) {
-            type = 'laser';
-        } else if (multiballSet.has(cellIdx)) {
-            type = 'multiball';
         } else {
             type = 'standard';
         }

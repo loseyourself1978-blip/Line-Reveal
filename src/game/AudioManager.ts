@@ -1,11 +1,55 @@
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 
+// ─── 音频池（v1.8.0：解决 iOS 卡顿）─────────────────────────────────
+// 原方案：每次 playPinballSFX 都 new Audio(url).play() → 每帧 60+ 次 Audio 对象创建
+// 新方案：预创建多个 HTMLAudioElement 实例（池），复用已结束的实例
+// v1.9.0 优化：减少 POOL_SIZE 降低内存占用，优化播放逻辑
+
+const POOL_SIZE = 3;  // v1.9.0: 减少到3个以降低内存占用
+
+class AudioPool {
+    private pool: HTMLAudioElement[];
+    private idx = 0;
+
+    constructor(src: string, volume = 0.6, poolSize = POOL_SIZE) {
+        this.pool = [];
+        const url = new URL(src, window.location.origin).href;
+        for (let i = 0; i < poolSize; i++) {
+            const a = new Audio(url);
+            a.volume = volume;
+            a.preload = 'auto';
+            this.pool.push(a);
+        }
+    }
+
+    play() {
+        // 优先找已播完（ended）或未开始的实例
+        for (let i = 0; i < this.pool.length; i++) {
+            const a = this.pool[i];
+            if (a.ended || a.paused) {
+                a.currentTime = 0;
+                a.play().catch(() => {});
+                return;
+            }
+        }
+        // 全都在播：轮转最旧的实例
+        const a = this.pool[this.idx % this.pool.length];
+        this.idx++;
+        a.currentTime = 0;
+        a.play().catch(() => {});
+    }
+}
+
 export class AudioManager {
     private static instance: AudioManager;
     private bgm: HTMLAudioElement | null = null;
     private drawSFX: HTMLAudioElement | null = null;
     private collisionSFX: HTMLAudioElement | null = null;
     private victorySFX: HTMLAudioElement | null = null;
+
+    // v1.8.0: Pinball 音效池（预创建，避免每帧 new Audio）
+    private sfxPools: Record<string, AudioPool> | null = null;
+    private sfxPoolsInitialized = false;
 
     private constructor() {
         const getUrl = (s: string) => new URL(s, window.location.origin).href;
@@ -29,6 +73,22 @@ export class AudioManager {
         if (instance.bgm) {
             instance.bgm.play().catch(() => { });
         }
+    }
+
+    /**
+     * v1.8.0: 懒初始化 Pinball 音效池
+     * 延迟创建（首次调用时），避免启动时阻塞
+     */
+    private _ensureSfxPools() {
+        if (this.sfxPoolsInitialized) return;
+        this.sfxPoolsInitialized = true;
+        this.sfxPools = {
+            collision_light: new AudioPool('/assets/sfx_collision.mp3', 0.3, 6),
+            collision_mid:   new AudioPool('/assets/sfx_collision.mp3', 0.5, 4),
+            collision_hard:  new AudioPool('/assets/sfx_collision.mp3', 0.7, 2),
+            match_success:   new AudioPool('/assets/sfx_match_success.mp3', 0.6, 3),
+            wow:             new AudioPool('/assets/sfx_wow.mp3', 0.5, 2),
+        };
     }
 
     public playBGM(src: string) {
@@ -55,17 +115,14 @@ export class AudioManager {
     }
 
     public playClassicBGM() {
-        // Line mode BGM (using a distinct one if possible, otherwise random)
         this.playBGM('/assets/bgm_light.mp3');
     }
 
     public playJigsawBGM() {
-        // Lively and light
         this.playBGM('/assets/bgm_light1.mp3');
     }
 
     public playMatch3BGM() {
-        // Light and happy
         this.playBGM('/assets/bgm_light.mp3');
     }
 
@@ -102,30 +159,19 @@ export class AudioManager {
             this.victorySFX.currentTime = 0;
             this.victorySFX.play().catch(() => { });
         }
-        // Play the female "Wow" voice (if it was a separate file, we'd call it here)
-        // Since the user says it's "missing", I'll try to find if there's a wow.mp3
-        // For now, assume sfx_victory might have it or we need to add a call
         this.playWowVoice();
     }
 
     public playWowVoice() {
-        const getUrl = (s: string) => new URL(s, window.location.origin).href;
-        // v1.4.2+: 尝试播放 sfx_wow.mp3，如果不存在则使用 sfx_victory.mp3
-        const wow = new Audio(getUrl('/assets/sfx_wow.mp3'));
-        wow.volume = 0.8;
-        wow.play().catch(() => {
-            // Fallback to victory SFX if wow not found
-            const victory = new Audio(getUrl('/assets/sfx_victory.mp3'));
-            victory.volume = 0.8;
-            victory.play().catch(() => {});
-        });
+        // v1.9.0 修复：使用 AudioPool 而非每次 new Audio()
+        this._ensureSfxPools();
+        this.sfxPools!.wow.play();
     }
 
     public async triggerHaptic() {
         try {
             await Haptics.impact({ style: ImpactStyle.Heavy });
         } catch (e) {
-            // Fallback for non-native environments
             if ('vibrate' in navigator) {
                 navigator.vibrate(100);
             }
@@ -154,7 +200,6 @@ export class AudioManager {
         const bell = new Audio(getUrl('/assets/sfx_match_success.mp3'));
         bell.volume = 0.6;
         bell.play().catch(() => {
-            // Fallback to standard match sfx if bell missing
             this.playMatchSFX();
         });
         this.triggerLightHaptic();
@@ -169,54 +214,48 @@ export class AudioManager {
     }
 
     /**
-     * v1.5.0: Pinball Reveal 专属音效
-     * 复用已有音效文件（无专属文件时降级处理）
+     * v1.8.0: Pinball 音效 — 使用音频池，避免每帧 new Audio()
+     * 关键优化：brick_hit 是高频事件（每帧可能多次），必须用池化方案
      */
     public playPinballSFX(type: 'paddle_hit' | 'brick_hit' | 'brick_crack' | 'explosion' | 'spirit_release' | 'spirit_hit' | 'bonus' | 'ball_lost' | 'win' | 'lose') {
-        const getUrl = (s: string) => new URL(s, window.location.origin).href;
-        const play = (src: string, vol = 0.6) => {
-            const a = new Audio(getUrl(src));
-            a.volume = vol;
-            a.play().catch(() => {});
-        };
+        this._ensureSfxPools();
+        const pools = this.sfxPools!;
 
         switch (type) {
             case 'paddle_hit':
-                play('/assets/sfx_collision.mp3', 0.4);
+                pools.collision_light.play();
                 break;
             case 'brick_hit':
-                play('/assets/sfx_collision.mp3', 0.3);
+                pools.collision_light.play();
                 break;
             case 'brick_crack':
-                play('/assets/sfx_collision.mp3', 0.5);
+                pools.collision_mid.play();
                 break;
             case 'explosion':
-                play('/assets/sfx_collision.mp3', 0.8);
-                this.triggerHaptic();
+                pools.collision_hard.play();
                 break;
             case 'spirit_release':
-                play('/assets/sfx_wow.mp3', 0.5);
+                pools.wow.play();
                 break;
             case 'spirit_hit':
-                play('/assets/sfx_match_success.mp3', 0.6);
+                pools.match_success.play();
                 break;
             case 'bonus':
-                play('/assets/sfx_match_success.mp3', 0.7);
+                pools.match_success.play();
                 break;
             case 'ball_lost':
-                play('/assets/sfx_collision.mp3', 0.7);
+                pools.collision_hard.play();
                 break;
             case 'win':
                 this.playVictorySFX();
                 break;
             case 'lose':
-                play('/assets/sfx_collision.mp3', 0.8);
+                pools.collision_hard.play();
                 break;
         }
     }
 
     public playPinballBGM() {
-        // Pinball 使用相同的轻音乐背景，后续可替换为专属轨道
         this.playBGM('/assets/bgm_light1.mp3');
     }
 }
