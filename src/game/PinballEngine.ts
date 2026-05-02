@@ -365,8 +365,8 @@ export class PinballEngine {
         this.paddle.width = this.paddle.baseWidth;
         this._updatePaddleCache();
 
-        // Create initial ball
-        this._createBall();
+        // Create initial ball (active immediately, like v1.6.0)
+        this._createBall(true);
 
         // Event listeners
         canvas.addEventListener('pointermove', this._handlePaddleMove.bind(this), { passive: true });

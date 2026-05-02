@@ -161,7 +161,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setUnlockedPercent(0);
         setGameTime(0);
         // Pinball 不消耗桃心，engineLives 保持默认值
-        audioManager.playPinballBGM?.() || audioManager.playClassicBGM();
+        if (audioManager.playPinballBGM) {
+            audioManager.playPinballBGM();
+        } else {
+            audioManager.playClassicBGM();
+        }
     };
 
     // v1.4.0: 胜利后等待用户点击再显示 ResultScreen
