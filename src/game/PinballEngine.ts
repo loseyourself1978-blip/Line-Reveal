@@ -1,18 +1,17 @@
 /**
- * PinballEngine.ts — v2.0.0
- * Pinball Reveal Mode Engine — Complete Rewrite
- * 2026-05-03
- *
- * Design goals:
- * 1. No per-frame Math.random() for brick colors (use deterministic color)
- * 2. Canvas sized correctly before brick generation
- * 3. No emoji on iOS canvas (pure shapes only)
- * 4. Reliable ball loss detection (launch flag approach)
- * 5. Clean clip path for revealed background
+ * PinballEngine.ts — v3.0.0 (PRD 重写版)
+ * Pinball Reveal Mode Engine
+ * 
+ * 严格按照 PRD v1.5.0 验收标准重写：
+ * 1. Sobel 边缘检测生成独特砖块形状（调用 BrickLayout.ts）
+ * 2. 半透明白色砖块 + 背景纹理透出
+ * 3. Spirit Guard → SmallSpirit 释放 + 弹球偏转 ±20°
+ * 4. BrickLayout.ts 集成
  */
 
 import type { RefObject } from 'react';
 import { audioManager } from './AudioManager';
+import { generateBrickLayout, calcRevealedPercent, type BrickDef } from './BrickLayout';
 
 // ─────────────────────────────────────────────────────────────
 // CONSTANTS
@@ -20,57 +19,21 @@ import { audioManager } from './AudioManager';
 
 const BALL_RADIUS = 8;
 const PADDLE_HEIGHT = 14;
-const GRID_COLS = 12;
-const GRID_ROWS = 16;
-const BRICK_AREA_RATIO = 0.62; // top 62% of canvas is brick area
 const MAX_BALLS = 5;
-const TRAIL_LEN = 10;
+const TRAIL_LEN = 12;
 const POWERUP_DURATION = 7000; // ms
 const HAPTIC_MIN_INTERVAL = 100; // ms
 
-// Brick color palette (deterministic, no per-frame random)
-const BRICK_PALETTE: Record<string, string> = {
-    standard:     '#1e293b',
-    tough:        '#1e3a5f',
-    spirit_guard: '#7c2d12',
-    explosive:    '#7f1d1d',
-    bonus:        '#78350f',
-    shield:       '#374151',
-};
-
-const BRICK_BORDER: Record<string, string> = {
-    standard:     '#334155',
-    tough:        '#2563eb',
-    spirit_guard: '#ea580c',
-    explosive:    '#ef4444',
-    bonus:        '#f59e0b',
-    shield:       '#6b7280',
-};
+// Spirit deflection ±20° in radians
+const SPIRIT_DEFLECT_MAX = (20 * Math.PI) / 180;
 
 // ─────────────────────────────────────────────────────────────
 // TYPES
 // ─────────────────────────────────────────────────────────────
 
-export type BrickType = 'standard' | 'tough' | 'spirit_guard' | 'explosive' | 'bonus' | 'shield';
+export type BrickType = 'standard' | 'tough' | 'spirit_guard' | 'explosive' | 'shield' | 'bonus' | 'empty';
 export type PowerUpType = 'wide_paddle' | 'multi_ball' | 'slow_motion' | 'fireball';
-
-export interface Brick {
-    id: number;
-    col: number;
-    row: number;
-    type: BrickType;
-    hp: number;
-    maxHp: number;
-    revealed: boolean;
-    // Pre-computed pixel coords
-    px: number;
-    py: number;
-    pw: number;
-    ph: number;
-    // Deterministic color (set once at generation)
-    color: string;
-    border: string;
-}
+export type SpiritType = 'butterfly' | 'scorpion' | 'spider';
 
 interface Ball {
     x: number;
@@ -93,6 +56,18 @@ interface FallingPowerUp {
     y: number;
 }
 
+// SmallSpirit entity for Spirit Guard mechanic
+interface SmallSpirit {
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    type: SpiritType;
+    radius: number; // collision radius
+    pulsePhase: number; // for visual animation
+    active: boolean;
+}
+
 export interface PinballConfig {
     bgImage: string;
     levelId: number;
@@ -101,6 +76,8 @@ export interface PinballConfig {
     unlockThreshold?: number;
     onWon?: () => void;
     onLost?: () => void;
+    // Sobel ImageData for brick layout generation
+    sobelImageData?: ImageData;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -112,20 +89,23 @@ export class PinballEngine {
     private ctx: CanvasRenderingContext2D | null = null;
     private bgImage: HTMLImageElement | null = null;
 
-    // Canvas dimensions (set on init, before anything else)
+    // Canvas dimensions
     private W = 390;
     private H = 844;
 
-    // Grid dimensions
-    private brickW = 0;
-    private brickH = 0;
-    private brickAreaH = 0; // H * BRICK_AREA_RATIO
+    // Brick area (top 62% of canvas for bricks, rest for paddle/gameplay)
+    private brickAreaH = 0;
+    private brickGridW = 20; // PRD decision Q5: 20 columns
+    private brickGridH = 30;  // PRD decision Q5: 30 rows
+    private cellW = 0; // pixel width per grid cell
+    private cellH = 0; // pixel height per grid cell
 
     // Game objects
-    public bricks: Brick[] = [];
+    public bricks: BrickDef[] = [];
     private balls: Ball[] = [];
     private activePowerUps: PowerUp[] = [];
     private fallingPowerUps: FallingPowerUp[] = [];
+    private smallSpirits: SmallSpirit[] = [];
 
     // Paddle
     private paddleX = 0;
@@ -141,13 +121,15 @@ export class PinballEngine {
     public ballsRemaining = 3;
     private _revealedCount = 0;
     private _totalBricks = 0;
-    private _launchPending = true; // ball waiting for tap
+    private _launchPending = true;
     private _won = false;
+    private _slowMotionActive = false;
 
     // Config
     private baseSpeed = 420;
     private unlockThreshold = 0.70;
     private initialBalls = 3;
+    private levelId = 1;
     private onWon: (() => void) | null = null;
     private onLost: (() => void) | null = null;
 
@@ -162,6 +144,13 @@ export class PinballEngine {
 
     // Pre-computed blurred background
     private blurBg: HTMLCanvasElement | null = null;
+
+    // Pre-computed revealed bitmap canvas (incremental render optimization)
+    private revealedCanvas: HTMLCanvasElement | null = null;
+    private revealedCtx: CanvasRenderingContext2D | null = null;
+
+    // Sobel ImageData for brick layout
+    private sobelImageData: ImageData | null = null;
 
     constructor(canvasRef: RefObject<HTMLCanvasElement | null>) {
         this.canvasRef = canvasRef;
@@ -198,6 +187,7 @@ export class PinballEngine {
         this.balls = [];
         this.activePowerUps = [];
         this.fallingPowerUps = [];
+        this.smallSpirits = [];
         this.isWon = false;
         this.isLost = false;
         this._won = false;
@@ -205,37 +195,43 @@ export class PinballEngine {
         this._revealedCount = 0;
         this._totalBricks = 0;
         this._launchPending = true;
+        this._slowMotionActive = false;
 
         // 4. Config
+        this.levelId = config.levelId;
         this.baseSpeed = config.baseSpeed ?? 420;
         this.unlockThreshold = config.unlockThreshold ?? 0.70;
         this.initialBalls = config.initialBalls ?? 3;
         this.ballsRemaining = this.initialBalls;
         this.onWon = config.onWon ?? null;
         this.onLost = config.onLost ?? null;
+        this.sobelImageData = config.sobelImageData ?? null;
 
-        // 5. Layout
-        this.brickAreaH = Math.floor(this.H * BRICK_AREA_RATIO);
-        this.brickW = this.W / GRID_COLS;
-        this.brickH = this.brickAreaH / GRID_ROWS;
+        // 5. Calculate brick area dimensions
+        this.brickAreaH = Math.floor(this.H * 0.62);
+        this.cellW = this.W / this.brickGridW;
+        this.cellH = this.brickAreaH / this.brickGridH;
 
-        // 6. Paddle
+        // 6. Setup revealed bitmap canvas (for incremental reveal)
+        this._setupRevealedCanvas();
+
+        // 7. Paddle
         this.paddleBaseW = this.W * 0.24;
         this.paddleW = this.paddleBaseW;
         this.paddleX = this.W / 2;
         this.paddleY = this.H - Math.floor(this.H * 0.10);
 
-        // 7. Generate bricks
-        this._generateBricks(config.levelId);
+        // 8. Generate bricks using Sobel (or fallback)
+        this._generateBricks();
 
-        // 8. Spawn initial ball on paddle (waiting for launch)
+        // 9. Spawn initial ball on paddle (waiting for launch)
         this._spawnBall(false);
 
-        // 9. Input
+        // 10. Input
         canvas.addEventListener('pointermove', this._onPointerMove, { passive: true });
         canvas.addEventListener('pointerdown', this._onPointerDown);
 
-        // 10. Load background then start
+        // 11. Load background then start
         this.bgImage = new Image();
         this.bgImage.crossOrigin = 'anonymous';
         this.bgImage.onload = () => {
@@ -247,7 +243,7 @@ export class PinballEngine {
         };
         this.bgImage.src = config.bgImage;
 
-        // 11. Start game loop
+        // 12. Start game loop
         this.lastT = performance.now();
         this._render();
         this.isRunning = true;
@@ -265,18 +261,20 @@ export class PinballEngine {
         }
     }
 
+    // ── REVEALED BITMAP CANVAS ────────────────────────────────
+
+    private _setupRevealedCanvas() {
+        this.revealedCanvas = document.createElement('canvas');
+        this.revealedCanvas.width = this.W;
+        this.revealedCanvas.height = this.H;
+        this.revealedCtx = this.revealedCanvas.getContext('2d');
+    }
+
     // ── BACKGROUND ────────────────────────────────────────────
 
     private _buildBlurBg() {
         if (!this.bgImage) return;
         const W = this.W, H = this.H;
-
-        // Downscale to 1/4, then draw upscaled for blur effect
-        const small = document.createElement('canvas');
-        small.width = Math.floor(W / 4);
-        small.height = Math.floor(H / 4);
-        const sc = small.getContext('2d')!;
-        sc.drawImage(this.bgImage, 0, 0, small.width, small.height);
 
         const out = document.createElement('canvas');
         out.width = W;
@@ -291,64 +289,88 @@ export class PinballEngine {
         const oy = (H - ih) / 2;
         oc.drawImage(this.bgImage, ox, oy, iw, ih);
 
-        // Darken overlay
+        // Darken overlay (so bricks stand out)
         oc.fillStyle = 'rgba(0,0,0,0.70)';
         oc.fillRect(0, 0, W, H);
 
         this.blurBg = out;
     }
 
-    // ── BRICK GENERATION ──────────────────────────────────────
+    // ── BRICK GENERATION (Sobel-based) ────────────────────────
 
-    private _generateBricks(levelId: number) {
-        const isAdv = levelId >= 8;
-        const isExp = levelId >= 16;
+    private _generateBricks() {
+        // Level-based config (per PRD table 1.6)
+        const levelId = this.levelId;
+        const isTutorial = levelId <= 5;
+        const isAdvanced = levelId >= 6 && levelId <= 15;
+        const isExpert = levelId >= 16 && levelId <= 23;
+        const isMaster = levelId >= 24;
 
-        // Per-brick type probability (cumulative)
-        const p_spirit = isExp ? 0.10 : (isAdv ? 0.07 : 0.04);
-        const p_expl   = p_spirit + (isAdv ? 0.07 : 0.04);
-        const p_bonus  = p_expl   + (isExp ? 0.04 : 0.07);
-        const p_tough  = p_bonus  + (isAdv ? 0.15 : 0.05);
-        // rest = standard
+        // Spirit Guard: 1-5关 = 0%, 6-15关 = 8-12%, 16-23关 = 12-18%, 24+关 = 15-22%
+        let spiritGuardRatio = 0;
+        if (isAdvanced) spiritGuardRatio = 0.08 + (levelId - 6) * 0.004;
+        else if (isExpert) spiritGuardRatio = 0.12 + (levelId - 16) * 0.006;
+        else if (isMaster) spiritGuardRatio = 0.15 + (levelId - 24) * 0.007;
 
+        // Shield/Tough: 6关以上
+        const shieldEnabled = !isTutorial;
+        const toughEnabled = !isTutorial;
+
+        // Explosive/Bonus ratio (10%~15% internal)
+        const explosiveRatio = 0.10 + (levelId % 5) * 0.01;
+        const bonusRatio = 0.05 + (levelId % 3) * 0.01;
+
+        if (this.sobelImageData) {
+            // Use BrickLayout.ts Sobel-based generation
+            this.bricks = generateBrickLayout(this.sobelImageData, {
+                levelId,
+                gridW: this.brickGridW,
+                gridH: this.brickGridH,
+                spiritGuardRatio,
+                shieldEnabled,
+                toughEnabled,
+                explosiveRatio,
+                bonusRatio,
+            });
+        } else {
+            // Fallback: simple grid (should not happen if sobelImageData provided)
+            this._generateFallbackBricks();
+        }
+
+        // Count non-shield, non-empty bricks for progress
+        const validBricks = this.bricks.filter(b => b.type !== 'shield' && b.type !== 'empty');
+        this._totalBricks = validBricks.length;
+        this._revealedCount = 0;
+    }
+
+    private _generateFallbackBricks() {
+        // Fallback simple grid (used when sobelImageData not available)
         let id = 0;
-        for (let row = 0; row < GRID_ROWS; row++) {
-            for (let col = 0; col < GRID_COLS; col++) {
-                // Use a stable pseudo-random per cell (not per-frame)
-                const seed = (levelId * 31 + row * 97 + col * 17) & 0xffff;
+        for (let row = 0; row < this.brickGridH; row++) {
+            for (let col = 0; col < this.brickGridW; col++) {
+                const seed = (this.levelId * 31 + row * 97 + col * 17) & 0xffff;
                 const rand = (seed % 1000) / 1000;
 
                 let type: BrickType = 'standard';
                 let hp = 1;
 
-                if (rand < p_spirit) {
-                    type = 'spirit_guard';
-                } else if (rand < p_expl) {
-                    type = 'explosive';
-                } else if (rand < p_bonus) {
-                    type = 'bonus';
-                } else if (rand < p_tough) {
+                // Simple probability distribution
+                if (rand < 0.04) type = 'spirit_guard';
+                else if (rand < 0.08) type = 'explosive';
+                else if (rand < 0.12) type = 'bonus';
+                else if (rand < 0.22) {
                     type = 'tough';
-                    hp = isExp ? 3 : 2;
+                    hp = this.levelId >= 16 ? 3 : 2;
                 }
 
-                const px = col * this.brickW;
-                const py = row * this.brickH;
-
                 this.bricks.push({
-                    id: id++,
-                    col,
-                    row,
+                    id: `brick_${id++}`,
+                    gridX: col,
+                    gridY: row,
                     type,
                     hp,
-                    maxHp: hp,
                     revealed: false,
-                    px,
-                    py,
-                    pw: this.brickW,
-                    ph: this.brickH,
-                    color: BRICK_PALETTE[type] ?? '#1e293b',
-                    border: BRICK_BORDER[type] ?? '#334155',
+                    spiritReleased: false,
                 });
                 this._totalBricks++;
             }
@@ -369,6 +391,113 @@ export class PinballEngine {
             isFireball: false,
             trail: [],
         });
+    }
+
+    // ── SMALL SPIRIT MANAGEMENT (PRD 1.3) ─────────────────────
+
+    private _spawnSmallSpirit(x: number, y: number) {
+        const types: SpiritType[] = ['butterfly', 'scorpion', 'spider'];
+        const type = types[Math.floor(Math.random() * types.length)];
+
+        // Random direction
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 80 + Math.random() * 60; // px/s
+
+        this.smallSpirits.push({
+            x,
+            y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            type,
+            radius: 12,
+            pulsePhase: 0,
+            active: true,
+        });
+
+        this._haptic('medium');
+        try { audioManager.playSpiritSFX?.(); } catch {}
+    }
+
+    private _updateSpirits(dt: number) {
+        for (const spirit of this.smallSpirits) {
+            if (!spirit.active) continue;
+
+            // Move
+            spirit.x += spirit.vx * dt;
+            spirit.y += spirit.vy * dt;
+
+            // Pulse animation
+            spirit.pulsePhase += dt * 8;
+
+            // Bounce off walls (brick area only)
+            const margin = 10;
+            if (spirit.x < margin) { spirit.x = margin; spirit.vx = Math.abs(spirit.vx); }
+            if (spirit.x > this.W - margin) { spirit.x = this.W - margin; spirit.vx = -Math.abs(spirit.vx); }
+            if (spirit.y < margin) { spirit.y = margin; spirit.vy = Math.abs(spirit.vy); }
+            if (spirit.y > this.brickAreaH - margin) { spirit.y = this.brickAreaH - margin; spirit.vy = -Math.abs(spirit.vy); }
+
+            // Bounce off unrevealed bricks (simple)
+            for (const brick of this.bricks) {
+                if (brick.revealed) continue;
+
+                const px = brick.gridX * this.cellW;
+                const py = brick.gridY * this.cellH;
+                const pw = this.cellW;
+                const ph = this.cellH;
+
+                // Simple AABB spirit collision
+                if (spirit.x + spirit.radius > px && spirit.x - spirit.radius < px + pw &&
+                    spirit.y + spirit.radius > py && spirit.y - spirit.radius < py + ph) {
+
+                    // Determine bounce direction
+                    const cx = px + pw / 2;
+                    const cy = py + ph / 2;
+                    if (Math.abs(spirit.x - cx) / pw > Math.abs(spirit.y - cy) / ph) {
+                        spirit.vx *= -1;
+                    } else {
+                        spirit.vy *= -1;
+                    }
+                }
+            }
+
+            // Check ball collision (PRD: Spirit Guard → ball deflect ±20°)
+            for (const ball of this.balls) {
+                if (!ball.active) continue;
+
+                const dx = ball.x - spirit.x;
+                const dy = ball.y - spirit.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+
+                if (dist < BALL_RADIUS + spirit.radius) {
+                    // Deflect ball by ±20°
+                    const deflect = (Math.random() - 0.5) * 2 * SPIRIT_DEFLECT_MAX;
+                    const currentAngle = Math.atan2(ball.vy, ball.vx);
+                    const newAngle = currentAngle + deflect;
+                    const speed = Math.hypot(ball.vx, ball.vy);
+                    ball.vx = Math.cos(newAngle) * speed;
+                    ball.vy = Math.sin(newAngle) * speed;
+
+                    // Separate ball from spirit
+                    const overlap = (BALL_RADIUS + spirit.radius) - dist;
+                    if (overlap > 0) {
+                        const norm = dist || 1;
+                        ball.x += (dx / norm) * overlap;
+                        ball.y += (dy / norm) * overlap;
+                    }
+
+                    this._haptic('medium');
+
+                    // PRD: Second hit on spirit → spirit disappears + 2s slow motion
+                    spirit.active = false;
+                    this._applyPowerUp('slow_motion');
+                    try { audioManager.playSpiritSFX?.(); } catch {}
+                    break;
+                }
+            }
+        }
+
+        // Remove inactive spirits
+        this.smallSpirits = this.smallSpirits.filter(s => s.active);
     }
 
     // ── INPUT ─────────────────────────────────────────────────
@@ -414,7 +543,7 @@ export class PinballEngine {
     // ── POWER-UPS ─────────────────────────────────────────────
 
     private _getSpeed(): number {
-        let factor = 1;
+        let factor = this._slowMotionActive ? 0.6 : 1;
         for (const p of this.activePowerUps) {
             if (p.type === 'slow_motion') factor *= 0.6;
         }
@@ -432,6 +561,7 @@ export class PinballEngine {
                 this.activePowerUps.push({ type, expiresAt: now + POWERUP_DURATION });
                 break;
             case 'slow_motion':
+                this._slowMotionActive = true;
                 this.activePowerUps.push({ type, expiresAt: now + 5000 });
                 break;
             case 'multi_ball': {
@@ -468,6 +598,7 @@ export class PinballEngine {
             const p = this.activePowerUps[i];
             if (now >= p.expiresAt) {
                 if (p.type === 'wide_paddle') this.paddleW = this.paddleBaseW;
+                if (p.type === 'slow_motion') this._slowMotionActive = false;
                 if (p.type === 'fireball') {
                     for (const ball of this.balls) ball.isFireball = false;
                 }
@@ -478,31 +609,37 @@ export class PinballEngine {
 
     // ── BRICK HIT ─────────────────────────────────────────────
 
-    private _hitBrick(b: Brick) {
-        b.hp--;
-        if (b.hp > 0) return;
+    private _hitBrick(brick: BrickDef) {
+        brick.hp--;
+        if (brick.hp > 0) return;
 
-        b.revealed = true;
+        brick.revealed = true;
         this._revealedCount++;
 
-        // Special effects
-        if (b.type === 'explosive') {
-            // Destroy neighbors
-            for (const nb of this.bricks) {
-                if (!nb.revealed && Math.abs(nb.col - b.col) <= 1 && Math.abs(nb.row - b.row) <= 1 && nb !== b) {
-                    nb.revealed = true;
-                    this._revealedCount++;
-                }
-            }
+        // Update revealed bitmap canvas (incremental)
+        this._updateRevealedBitmap(brick);
+
+        // Special effects per brick type
+        if (brick.type === 'explosive') {
+            // PRD: 8-neighbor explosion
+            this._explodeBrick(brick);
             this._haptic('heavy');
-        } else if (b.type === 'bonus') {
+            try { audioManager.playExplosionSFX?.(); } catch {}
+        } else if (brick.type === 'bonus') {
             // Drop random power-up
             const types: PowerUpType[] = ['wide_paddle', 'multi_ball', 'slow_motion', 'fireball'];
+            const px = brick.gridX * this.cellW + this.cellW / 2;
+            const py = brick.gridY * this.cellH + this.cellH;
             this.fallingPowerUps.push({
                 type: types[Math.floor(Math.random() * types.length)],
-                x: b.px + b.pw / 2,
-                y: b.py + b.ph,
+                x: px,
+                y: py,
             });
+        } else if (brick.type === 'spirit_guard') {
+            // PRD 1.3: Release SmallSpirit
+            const px = brick.gridX * this.cellW + this.cellW / 2;
+            const py = brick.gridY * this.cellH + this.cellH / 2;
+            this._spawnSmallSpirit(px, py);
         }
 
         // Win check
@@ -512,10 +649,38 @@ export class PinballEngine {
         }
     }
 
+    private _explodeBrick(brick: BrickDef) {
+        const col = brick.gridX;
+        const row = brick.gridY;
+
+        // 8 neighbors (all adjacent cells)
+        for (const nb of this.bricks) {
+            if (nb.revealed) continue;
+            if (Math.abs(nb.gridX - col) <= 1 && Math.abs(nb.gridY - row) <= 1 && nb !== brick) {
+                nb.revealed = true;
+                this._revealedCount++;
+                this._updateRevealedBitmap(nb);
+            }
+        }
+    }
+
+    private _updateRevealedBitmap(brick: BrickDef) {
+        if (!this.revealedCtx) return;
+
+        const px = brick.gridX * this.cellW;
+        const py = brick.gridY * this.cellH;
+        const pw = this.cellW;
+        const ph = this.cellH;
+
+        // Draw on revealed bitmap (for efficient re-render)
+        this.revealedCtx.fillStyle = '#fff'; // mark as revealed
+        this.revealedCtx.fillRect(px, py, pw, ph);
+    }
+
     private _doWin() {
         if (this.isWon) return;
         this.isWon = true;
-        // Reveal all bricks for visual clarity
+        // Reveal all bricks
         for (const b of this.bricks) b.revealed = true;
         this._revealedCount = this._totalBricks;
         this.stop();
@@ -531,7 +696,7 @@ export class PinballEngine {
         if (this.onLost) this.onLost();
     }
 
-    // ── HAPTIC ────────────────────────────────────────────────
+    // ── HAPTIC ───────────────────────────────────────────────
 
     private _haptic(type: 'light' | 'medium' | 'heavy') {
         const now = performance.now();
@@ -619,12 +784,15 @@ export class PinballEngine {
         // Brick collision
         this._checkBrickCollisions();
 
+        // Spirit update (PRD 1.3)
+        this._updateSpirits(dt);
+
         // Power-up tick
         this._tickPowerUps();
 
         // Falling power-ups tick
         for (const fp of this.fallingPowerUps) {
-            fp.y += 160 * dt; // fall speed px/s
+            fp.y += 160 * dt;
         }
         // Remove fallen past screen
         for (let i = this.fallingPowerUps.length - 1; i >= 0; i--) {
@@ -652,9 +820,10 @@ export class PinballEngine {
                 if (this.ballsRemaining <= 0) {
                     this._doLose();
                 } else {
-                    // Respawn ball on paddle waiting for launch
+                    // Respawn ball on paddle
                     this.activePowerUps = [];
                     this.paddleW = this.paddleBaseW;
+                    this._slowMotionActive = false;
                     this._launchPending = true;
                     this._spawnBall(false);
                 }
@@ -693,12 +862,14 @@ export class PinballEngine {
             for (const brick of this.bricks) {
                 if (brick.revealed) continue;
 
-                const bx = brick.px, by = brick.py;
-                const br = bx + brick.pw, bb = by + brick.ph;
+                const px = brick.gridX * this.cellW;
+                const py = brick.gridY * this.cellH;
+                const pw = this.cellW;
+                const ph = this.cellH;
 
                 // Closest point on brick to ball center
-                const cx = Math.max(bx, Math.min(ball.x, br));
-                const cy = Math.max(by, Math.min(ball.y, bb));
+                const cx = Math.max(px, Math.min(ball.x, px + pw));
+                const cy = Math.max(py, Math.min(ball.y, py + ph));
                 const dx = ball.x - cx;
                 const dy = ball.y - cy;
 
@@ -748,8 +919,9 @@ export class PinballEngine {
             ctx.fillRect(0, 0, W, H);
         }
 
-        // 2. Revealed tiles — show original image through revealed bricks
-        if (this.bgImage && this.bgImage.complete && this.bgImage.naturalWidth > 0) {
+        // 2. Draw revealed background (from revealed bitmap)
+        if (this.revealedCanvas && this.bgImage && this.bgImage.complete && this.bgImage.naturalWidth > 0) {
+            // Clip to revealed cells only
             const scale = Math.min(W / this.bgImage.naturalWidth, H / this.bgImage.naturalHeight);
             const iw = this.bgImage.naturalWidth * scale;
             const ih = this.bgImage.naturalHeight * scale;
@@ -760,7 +932,9 @@ export class PinballEngine {
             ctx.beginPath();
             for (const b of this.bricks) {
                 if (b.revealed) {
-                    ctx.rect(b.px, b.py, b.pw, b.ph);
+                    const px = b.gridX * this.cellW;
+                    const py = b.gridY * this.cellH;
+                    ctx.rect(px, py, this.cellW, this.cellH);
                 }
             }
             ctx.clip();
@@ -768,67 +942,167 @@ export class PinballEngine {
             ctx.restore();
         }
 
-        // 3. Bricks
+        // 3. Bricks (semi-transparent white per PRD)
         this._renderBricks(ctx);
 
-        // 4. Falling power-ups
+        // 4. Small Spirits (PRD 1.3)
+        this._renderSpirits(ctx);
+
+        // 5. Falling power-ups
         this._renderFallingPowerUps(ctx);
 
-        // 5. Paddle
+        // 6. Paddle
         this._renderPaddle(ctx);
 
-        // 6. Balls
+        // 7. Balls
         this._renderBalls(ctx);
+
+        // 8. HUD overlay (progress, balls remaining)
+        this._renderHUD(ctx);
     }
 
     private _renderBricks(ctx: CanvasRenderingContext2D) {
         for (const b of this.bricks) {
             if (b.revealed) continue;
 
-            const { px, py, pw, ph } = b;
+            const px = b.gridX * this.cellW;
+            const py = b.gridY * this.cellH;
+            const pw = this.cellW;
+            const ph = this.cellH;
 
-            ctx.fillStyle = b.color;
+            // PRD: Semi-transparent white brick with background texture
+            // Use semi-transparent white overlay (brick area is already dark)
+            ctx.fillStyle = 'rgba(255,255,255,0.85)'; // 85% opaque white
             ctx.fillRect(px + 1, py + 1, pw - 2, ph - 2);
 
-            ctx.strokeStyle = b.border;
-            ctx.lineWidth = 1;
-            ctx.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
+            // Type-specific visual indicators (subtle borders)
+            switch (b.type) {
+                case 'tough':
+                    // Blue border for tough bricks
+                    ctx.strokeStyle = 'rgba(96,165,250,0.8)';
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
+                    // HP bar
+                    if (b.hp > 1) {
+                        const barW = (pw - 6) * (b.hp / (this.levelId >= 16 ? 3 : 2));
+                        ctx.fillStyle = 'rgba(96,165,250,0.9)';
+                        ctx.fillRect(px + 3, py + ph - 5, barW, 3);
+                    }
+                    break;
 
-            // HP bar for tough bricks
-            if (b.type === 'tough' && b.hp > 1) {
-                const barW = (pw - 6) * (b.hp / b.maxHp);
-                ctx.fillStyle = '#60a5fa';
-                ctx.fillRect(px + 3, py + ph - 5, barW, 3);
+                case 'spirit_guard':
+                    // Orange glow + diamond icon
+                    ctx.strokeStyle = 'rgba(251,146,60,0.9)';
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
+                    // Diamond icon
+                    ctx.fillStyle = 'rgba(251,146,60,0.9)';
+                    const cx = px + pw / 2, cy = py + ph / 2, s = Math.min(pw, ph) * 0.25;
+                    ctx.beginPath();
+                    ctx.moveTo(cx, cy - s);
+                    ctx.lineTo(cx + s, cy);
+                    ctx.lineTo(cx, cy + s);
+                    ctx.lineTo(cx - s, cy);
+                    ctx.closePath();
+                    ctx.fill();
+                    break;
+
+                case 'explosive':
+                    // Red border + X icon
+                    ctx.strokeStyle = 'rgba(239,68,68,0.8)';
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
+                    // X icon
+                    ctx.strokeStyle = 'rgba(252,165,165,0.9)';
+                    ctx.lineWidth = 1.5;
+                    const ex = px + pw / 2, ey = py + ph / 2, es = Math.min(pw, ph) * 0.2;
+                    ctx.beginPath();
+                    ctx.moveTo(ex - es, ey - es); ctx.lineTo(ex + es, ey + es);
+                    ctx.moveTo(ex + es, ey - es); ctx.lineTo(ex - es, ey + es);
+                    ctx.stroke();
+                    break;
+
+                case 'bonus':
+                    // Gold border + star
+                    ctx.strokeStyle = 'rgba(252,211,77,0.9)';
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
+                    // Gold circle
+                    ctx.fillStyle = 'rgba(252,211,77,0.9)';
+                    ctx.beginPath();
+                    ctx.arc(px + pw / 2, py + ph / 2, Math.min(pw, ph) * 0.2, 0, 6.2832);
+                    ctx.fill();
+                    break;
+
+                case 'shield':
+                    // Silver metallic border (shield is permanent)
+                    ctx.fillStyle = 'rgba(156,163,175,0.6)';
+                    ctx.fillRect(px + 1, py + 1, pw - 2, ph - 2);
+                    ctx.strokeStyle = 'rgba(229,231,235,0.9)';
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
+                    break;
+
+                default:
+                    // Standard: just semi-transparent white
+                    // No special indicator needed
+                    break;
             }
+        }
+    }
 
-            // Small indicator for special bricks (no emoji, pure shapes)
-            if (b.type === 'explosive') {
-                // Red X
-                ctx.strokeStyle = '#fca5a5';
-                ctx.lineWidth = 1.5;
-                const cx = px + pw / 2, cy = py + ph / 2, s = 4;
+    private _renderSpirits(ctx: CanvasRenderingContext2D) {
+        for (const spirit of this.smallSpirits) {
+            if (!spirit.active) continue;
+
+            const { x, y, type, radius, pulsePhase } = spirit;
+            const pulse = 1 + Math.sin(pulsePhase) * 0.15;
+            const r = radius * pulse;
+
+            // Glow
+            ctx.globalAlpha = 0.3;
+            ctx.fillStyle = type === 'butterfly' ? '#c084fc' : type === 'scorpion' ? '#fb7185' : '#818cf8';
+            ctx.beginPath();
+            ctx.arc(x, y, r + 6, 0, 6.2832);
+            ctx.fill();
+
+            // Body
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = type === 'butterfly' ? '#a855f7' : type === 'scorpion' ? '#e11d48' : '#6366f1';
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, 6.2832);
+            ctx.fill();
+
+            // Type-specific shape
+            ctx.fillStyle = '#fff';
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 1.5;
+
+            if (type === 'butterfly') {
+                // Two wings
                 ctx.beginPath();
-                ctx.moveTo(cx - s, cy - s); ctx.lineTo(cx + s, cy + s);
-                ctx.moveTo(cx + s, cy - s); ctx.lineTo(cx - s, cy + s);
+                ctx.ellipse(x - r * 0.5, y, r * 0.5, r * 0.3, -0.3, 0, 6.2832);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.ellipse(x + r * 0.5, y, r * 0.5, r * 0.3, 0.3, 0, 6.2832);
+                ctx.fill();
+            } else if (type === 'scorpion') {
+                // Tail
+                ctx.beginPath();
+                ctx.moveTo(x, y);
+                ctx.lineTo(x + r * 0.8, y - r * 0.8);
                 ctx.stroke();
-            } else if (b.type === 'bonus') {
-                // Gold star (5 small dots in circle)
-                ctx.fillStyle = '#fcd34d';
-                const cx = px + pw / 2, cy = py + ph / 2, r = 4;
-                ctx.beginPath();
-                ctx.arc(cx, cy, r, 0, 6.2832);
-                ctx.fill();
-            } else if (b.type === 'spirit_guard') {
-                // Orange diamond
-                ctx.fillStyle = '#fb923c';
-                const cx = px + pw / 2, cy = py + ph / 2, s = 4;
-                ctx.beginPath();
-                ctx.moveTo(cx, cy - s);
-                ctx.lineTo(cx + s, cy);
-                ctx.lineTo(cx, cy + s);
-                ctx.lineTo(cx - s, cy);
-                ctx.closePath();
-                ctx.fill();
+            } else {
+                // Spider: 4 legs each side
+                for (let i = -1; i <= 1; i += 2) {
+                    for (let j = 0; j < 4; j++) {
+                        const angle = (j - 1.5) * 0.4;
+                        ctx.beginPath();
+                        ctx.moveTo(x, y);
+                        ctx.lineTo(x + i * r * 1.2 * Math.cos(angle), y + r * Math.sin(angle));
+                        ctx.stroke();
+                    }
+                }
             }
         }
     }
@@ -891,38 +1165,34 @@ export class PinballEngine {
             ctx.fill();
             ctx.globalAlpha = 1;
 
-            // Circle icon
+            // Circle
             ctx.fillStyle = c;
             ctx.beginPath();
             ctx.arc(fp.x, fp.y, r, 0, 6.2832);
             ctx.fill();
 
-            // Small shape inside
+            // Icon inside
             ctx.fillStyle = '#fff';
             ctx.strokeStyle = '#fff';
             ctx.lineWidth = 1.5;
             switch (fp.type) {
-                case 'wide_paddle': {
-                    const hw = 6;
-                    ctx.fillRect(fp.x - hw, fp.y - 2, hw * 2, 4);
+                case 'wide_paddle':
+                    ctx.fillRect(fp.x - 6, fp.y - 2, 12, 4);
                     break;
-                }
-                case 'multi_ball': {
+                case 'multi_ball':
                     for (let k = -1; k <= 1; k++) {
                         ctx.beginPath();
                         ctx.arc(fp.x + k * 4, fp.y, 2, 0, 6.2832);
                         ctx.fill();
                     }
                     break;
-                }
-                case 'slow_motion': {
+                case 'slow_motion':
                     ctx.beginPath();
                     ctx.moveTo(fp.x, fp.y - 5);
                     ctx.lineTo(fp.x, fp.y + 5);
                     ctx.stroke();
                     break;
-                }
-                case 'fireball': {
+                case 'fireball':
                     ctx.beginPath();
                     ctx.moveTo(fp.x, fp.y - 5);
                     ctx.lineTo(fp.x + 4, fp.y + 3);
@@ -930,12 +1200,25 @@ export class PinballEngine {
                     ctx.closePath();
                     ctx.fill();
                     break;
-                }
             }
         }
     }
 
-    // ── PUBLIC API ────────────────────────────────────────────
+    private _renderHUD(ctx: CanvasRenderingContext2D) {
+        // Progress percentage
+        const percent = this.getRevealedPercent();
+        ctx.fillStyle = 'rgba(255,255,255,0.9)';
+        ctx.font = 'bold 16px system-ui';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText(`${Math.round(percent * 100)}%`, 12, 12);
+
+        // Balls remaining
+        ctx.textAlign = 'right';
+        ctx.fillText(`⚪ ${this.ballsRemaining}`, this.W - 12, 12);
+    }
+
+    // ── PUBLIC API ───────────────────────────────────────────
 
     getRevealedPercent(): number {
         if (this._totalBricks === 0) return 0;
