@@ -1,18 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
+/**
+ * PinballGame.tsx — v2.0.0
+ * Pinball Reveal 模式 React 入口 — 完整重写
+ * 2026-05-03
+ */
+
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useGame } from '../hooks/useGame';
 import { PinballEngine } from '../game/PinballEngine';
 import { getPinballLevelConfig } from '../data/pinball-levels';
 import { LivesDisplay } from './LivesDisplay';
-
-/**
- * PinballGame.tsx — v1.10.0
- * Pinball Reveal 模式 React 入口
- *
- * 核心变化（v1.10.0）：
- * - 砖块由引擎内部随机生成（_generateBricks），无需外部 BrickLayout
- * - engine.remainingBalls 是 getter 而非方法
- * - PinballConfig 使用 spiritGuardRatio/shieldEnabled 而非 includeSpirits/includeShields
- */
 
 interface PinballGameProps {
     onBack?: () => void;
@@ -23,153 +19,133 @@ export function PinballGame({ onBack }: PinballGameProps = {}) {
     const engineRef = useRef<PinballEngine | null>(null);
     const { currentLevel, endGame } = useGame();
 
-    const [revealedPercent, setRevealedPercent] = useState(0);
-    const [activePowerUps, setActivePowerUps] = useState<string[]>([]);
-    const [ballsRemaining, setBallsRemaining] = useState(3);
-    const [timeRemaining, setTimeRemaining] = useState<number | null>(null);
-    const [showTapPrompt, setShowTapPrompt] = useState(false);
+    const [revealedPct, setRevealedPct] = useState(0);
+    const [ballsLeft, setBallsLeft] = useState(3);
+    const [activePUs, setActivePUs] = useState<string[]>([]);
+    const [timeElapsed, setTimeElapsed] = useState(0);
 
-    // 稳定的回调引用
-    const callbacksRef = useRef({ endGame });
-    callbacksRef.current = { endGame };
+    // stable ref for callbacks
+    const cbRef = useRef({ endGame });
+    cbRef.current = { endGame };
 
-    // 获取关卡配置
-    const pinballConfig = getPinballLevelConfig(currentLevel.id);
+    const pinballCfg = getPinballLevelConfig(currentLevel.id);
 
-    useEffect(() => {
-        if (!canvasRef.current || !pinballConfig) return;
+    const startEngine = useCallback(() => {
+        if (!canvasRef.current || !pinballCfg) return;
 
-        // 创建引擎
+        // Destroy old engine
+        if (engineRef.current) {
+            engineRef.current.stop();
+            engineRef.current = null;
+        }
+
         const engine = new PinballEngine(canvasRef);
         engineRef.current = engine;
 
-        // 初始化引擎（砖块由引擎内部生成，无需外部传入）
         engine.init({
             bgImage: currentLevel.bgImage,
-            unlockThreshold: pinballConfig.unlockThreshold,
-            perfectThreshold: pinballConfig.perfectThreshold,
-            initialBalls: pinballConfig.initialBalls,
-            baseSpeed: pinballConfig.initialSpeed ?? pinballConfig.initialSpeed ?? 400,
-            timeLimit: pinballConfig.timeLimit,
             levelId: currentLevel.id,
+            initialBalls: pinballCfg.initialBalls ?? 3,
+            baseSpeed: pinballCfg.initialSpeed ?? 420,
+            unlockThreshold: pinballCfg.unlockThreshold ?? 0.70,
 
             onWon: () => {
-                const percent = engine.getRevealedPercent();
-                const perfectLife = engine.remainingBalls === pinballConfig.initialBalls;
-                callbacksRef.current.endGame(true, percent, engine.timeElapsed, perfectLife);
+                const pct = engine.getRevealedPercent();
+                cbRef.current.endGame(true, pct, engine.timeElapsed, false);
             },
 
             onLost: () => {
-                const percent = engine.getRevealedPercent();
-                callbacksRef.current.endGame(false, percent, engine.timeElapsed, false);
+                const pct = engine.getRevealedPercent();
+                cbRef.current.endGame(false, pct, engine.timeElapsed, false);
             },
-
-            onTapToContinue: () => {
-                setShowTapPrompt(true);
-            }
         });
 
-        // 清理函数
+        setBallsLeft(pinballCfg.initialBalls ?? 3);
+    }, [currentLevel, pinballCfg]);
+
+    // Start engine when level changes
+    useEffect(() => {
+        startEngine();
         return () => {
-            engine.stop();
+            engineRef.current?.stop();
             engineRef.current = null;
         };
-    }, [currentLevel, pinballConfig]);
+    }, [startEngine]);
 
-    // 监听引擎状态更新（500ms 轮询）
+    // Poll engine state every 300ms for HUD updates
     useEffect(() => {
-        if (!engineRef.current) return;
-
-        const interval = setInterval(() => {
-            const engine = engineRef.current;
-            if (!engine) return;
-
-            setRevealedPercent(engine.getRevealedPercent());
-            setBallsRemaining(engine.remainingBalls);
-
-            if (pinballConfig?.timeLimit) {
-                setTimeRemaining(Math.max(0, pinballConfig.timeLimit - Math.floor(engine.timeElapsed)));
-            }
-
-            setActivePowerUps(engine.hasActivePowerUps ? ['multi_ball', 'wide_paddle'] : []);
-        }, 500);
-
-        return () => clearInterval(interval);
-    }, [currentLevel, pinballConfig]);
+        const timer = setInterval(() => {
+            const eng = engineRef.current;
+            if (!eng) return;
+            setRevealedPct(eng.getRevealedPercent());
+            setBallsLeft(eng.remainingBalls);
+            setActivePUs(eng.getActivePowerUpTypes());
+            setTimeElapsed(Math.floor(eng.timeElapsed));
+        }, 300);
+        return () => clearInterval(timer);
+    }, []);
 
     return (
-        <div className="fixed inset-0 bg-slate-900 flex flex-col">
-            {/* HUD */}
-            <div className="absolute top-0 left-0 right-0 z-10 pt-16 px-6">
-                <div className="flex items-center justify-between">
-                    {/* 关卡信息 */}
-                    <div className="text-white">
-                        <div className="text-sm opacity-70">Level {currentLevel.id}</div>
-                        <div className="text-xl font-bold">{currentLevel.title}</div>
-                    </div>
-
-                    {/* 剩余球数 */}
-                    <LivesDisplay
-                        lives={ballsRemaining}
-                        maxLives={pinballConfig?.initialBalls ?? 3}
-                    />
-                </div>
-
-                {/* 进度条 */}
-                <div className="mt-4 h-2 bg-slate-800 rounded-full overflow-hidden">
-                    <div
-                        className="h-full bg-gradient-to-r from-yellow-400 to-orange-500 transition-all duration-300"
-                        style={{ width: `${revealedPercent * 100}%` }}
-                    />
-                </div>
-
-                {/* 计时器 */}
-                {timeRemaining !== null && (
-                    <div className="mt-2 text-center text-white text-sm">
-                        Time: {timeRemaining}s
-                    </div>
-                )}
-            </div>
-
-            {/* 游戏画布 */}
+        <div className="fixed inset-0 bg-slate-900" style={{ touchAction: 'none' }}>
+            {/* Canvas: full size, behind HUD */}
             <canvas
                 ref={canvasRef}
-                className="w-full h-full touch-none"
-                style={{ touchAction: 'none' }}
+                className="absolute inset-0 w-full h-full"
+                style={{ touchAction: 'none', display: 'block' }}
             />
 
-            {/* 操作提示（前3关） */}
-            {currentLevel.id <= 3 && !showTapPrompt && (
-                <div className="absolute bottom-24 left-0 right-0 text-center text-white text-sm px-6 pointer-events-none">
-                    <div className="bg-black/50 backdrop-blur-sm rounded-lg py-3 px-4 inline-block">
-                        {currentLevel.id === 1 && "Slide to move paddle • Tap to launch ball"}
-                        {currentLevel.id === 2 && "Break blocks to reveal the image"}
-                        {currentLevel.id === 3 && "Watch out for explosive blocks!"}
+            {/* HUD overlay */}
+            <div className="absolute top-0 left-0 right-0 z-10 pt-14 px-4 pointer-events-none">
+                <div className="flex items-center justify-between">
+                    <div className="text-white drop-shadow-md">
+                        <div className="text-xs opacity-60">Level {currentLevel.id}</div>
+                        <div className="text-lg font-bold leading-tight">{currentLevel.title}</div>
+                    </div>
+                    <LivesDisplay
+                        lives={ballsLeft}
+                        maxLives={pinballCfg?.initialBalls ?? 3}
+                    />
+                </div>
+
+                {/* Progress bar */}
+                <div className="mt-3 h-1.5 bg-white/20 rounded-full overflow-hidden">
+                    <div
+                        className="h-full bg-gradient-to-r from-yellow-400 to-orange-500 rounded-full transition-all duration-300"
+                        style={{ width: `${revealedPct * 100}%` }}
+                    />
+                </div>
+
+                {/* Timer */}
+                <div className="mt-1 text-center text-white/60 text-xs">
+                    Time: {timeElapsed}s
+                </div>
+            </div>
+
+            {/* Active power-up badges */}
+            {activePUs.length > 0 && (
+                <div className="absolute right-3 z-10 pointer-events-none"
+                     style={{ top: '160px' }}>
+                    <div className="flex flex-col gap-1">
+                        {activePUs.map((type, i) => (
+                            <div key={i}
+                                 className="bg-yellow-400/90 text-slate-900 px-2 py-0.5 rounded-full text-xs font-bold shadow">
+                                {type === 'wide_paddle' && '⬌ WIDE PADDLE'}
+                                {type === 'multi_ball' && '● MULTI BALL'}
+                                {type === 'slow_motion' && '⏱ SLOW MO'}
+                                {type === 'fireball' && '🔥 FIREBALL'}
+                            </div>
+                        ))}
                     </div>
                 </div>
             )}
 
-            {/* 激活的道具显示 */}
-            {activePowerUps.length > 0 && (
-                <div className="absolute top-32 right-6 z-10 space-y-2">
-                    {activePowerUps.map((type, i) => (
-                        <div
-                            key={i}
-                            className="bg-yellow-400 text-slate-900 px-3 py-1 rounded-full text-xs font-bold shadow-lg"
-                        >
-                            {type === 'wide_paddle' && '⬌ WIDE PADDLE'}
-                            {type === 'slow_motion' && '⏱ SLOW MOTION'}
-                            {type === 'multi_ball' && '● MULTI BALL'}
-                        </div>
-                    ))}
-                </div>
-            )}
-
-            {/* TAP TO CONTINUE 提示（终极道具效果后） */}
-            {showTapPrompt && (
-                <div className="absolute inset-0 flex items-center justify-center z-20 pointer-events-none">
-                    <div className="bg-black/70 backdrop-blur-sm rounded-xl py-4 px-8 animate-pulse">
-                        <div className="text-white text-2xl font-bold">TAP TO CONTINUE</div>
+            {/* Tutorial hint — level 1 only */}
+            {currentLevel.id === 1 && (
+                <div className="absolute bottom-20 left-0 right-0 flex justify-center z-10 pointer-events-none">
+                    <div className="bg-black/50 backdrop-blur-sm rounded-xl px-5 py-2.5">
+                        <p className="text-white text-sm text-center">
+                            Slide to move paddle · Tap to launch ball
+                        </p>
                     </div>
                 </div>
             )}
