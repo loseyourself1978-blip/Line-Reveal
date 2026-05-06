@@ -337,3 +337,29 @@ class PinballEngine {
 *对应代码版本：v1.5.0（待开发）*
 *上一版本：PROD_SPEC_v1.3.4.md（v1.4.2）*
 *下一步：审核通过后开始 PinballEngine.ts 编码*
+
+---
+
+## Version History - Bug Fixes
+
+### v1.11.2 (2026-05-06)
+
+**Bug Fixes:**
+1. TAP TO CONTINUE not responding - Fixed by changing condition from `winAnimPhase === 'done'` to `winAnimPhase !== 'idle'`, allowing tap to work as soon as TAP TO CONTINUE is shown
+2. Exit button not responding on mobile - Added `onTouchEnd` handler for touch devices, increased button z-index to 60
+
+**Files Changed:**
+- `src/game/PinballEngine.ts` - handleTap() method fix
+- `src/components/PinballGame.tsx` - touch handler + z-index fix
+
+---
+
+### v1.11.1 (2026-05-06)
+
+**Bug Fixes:**
+1. Back button z-index fix to ensure it's clickable
+2. Lives display correctly synced with engine state
+
+**Files Changed:**
+- `src/components/PinballGame.tsx`
+

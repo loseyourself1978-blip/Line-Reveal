@@ -40,6 +40,7 @@ interface GameState {
     setActiveTab: (tab: AppTab) => void;
     setUnlockedPercent: (percent: number) => void;
     setPlayMode: (mode: 'classic' | 'pinball' | 'jigsaw' | 'match3') => void;
+    setCurrentPinballLevelId: (levelId: number) => void;
 }
 
 const GameContext = createContext<GameState | undefined>(undefined);
@@ -264,7 +265,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
             setStatus,
             setActiveTab,
             setUnlockedPercent,
-            setPlayMode
+            setPlayMode,
+            setCurrentPinballLevelId
         }}>
             {children}
         </GameContext.Provider>

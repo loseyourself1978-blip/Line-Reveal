@@ -1,3 +1,4 @@
+import React, { useCallback } from 'react';
 import { GameCanvas } from './game/GameCanvas';
 import { GameProvider, useGame } from './hooks/useGame';
 import { HUD } from './components/HUD';
@@ -18,7 +19,7 @@ import { PinballGame } from './components/PinballGame';
  * - match3   → Match3Game（消消乐）
  */
 function GameShell() {
-  const { status, playMode, resetGame } = useGame();
+  const { status, playMode, resetGame, endGame, startPinballGame, currentPinballLevelId, setCurrentPinballLevelId } = useGame();
 
   // 非游戏状态
   if (status === 'welcome') {
@@ -36,17 +37,38 @@ function GameShell() {
     return <ResultScreen />;
   }
 
+  // Pinball 胜利/失败回调
+  const handlePinballWin = useCallback(() => {
+    // Bugfix v2.2.0: 通关后递增关卡ID，这样下次进入会有不同的背景图
+    setCurrentPinballLevelId(currentPinballLevelId + 1);
+    console.log('[App] handlePinballWin called!');
+    endGame(true, 1.0, 0, true);
+  }, [endGame, currentPinballLevelId, setCurrentPinballLevelId]);
+
+  const handlePinballLose = useCallback(() => {
+    console.log('[App] handlePinballLose called!');
+    endGame(false, 0, 0, false);
+  }, [endGame, currentPinballLevelId, setCurrentPinballLevelId]);
+
   // playing：根据 playMode 挂载对应游戏组件
   return (
     <div className="w-full h-full relative">
-      {playMode === 'pinball' ? <PinballGame onBack={resetGame} /> :
-        playMode === 'jigsaw' ? <JigsawPuzzle onBack={resetGame} /> :
-        playMode === 'match3' ? <Match3Game onBack={resetGame} /> : (
-          <>
-            <GameCanvas />
-            <HUD />
-          </>
-        )}
+      {playMode === 'pinball' ? (
+        <PinballGame
+          onBack={resetGame}
+          onWin={handlePinballWin}
+          onLose={handlePinballLose}
+        />
+      ) : playMode === 'jigsaw' ? (
+        <JigsawPuzzle onBack={resetGame} />
+      ) : playMode === 'match3' ? (
+        <Match3Game onBack={resetGame} />
+      ) : (
+        <>
+          <GameCanvas />
+          <HUD />
+        </>
+      )}
     </div>
   );
 }
