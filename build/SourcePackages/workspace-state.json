@@ -1,0 +1,142 @@
+{
+  "object" : {
+    "artifacts" : [
+      {
+        "kind" : {
+          "xcframework" : {
+
+          }
+        },
+        "packageRef" : {
+          "identity" : "capacitor-swift-pm",
+          "kind" : "remoteSourceControl",
+          "location" : "https://github.com/ionic-team/capacitor-swift-pm.git",
+          "name" : "capacitor-swift-pm"
+        },
+        "path" : "/Users/hj/Downloads/Line Reveal/LineReveal/build/SourcePackages/artifacts/capacitor-swift-pm/Cordova/Cordova.xcframework",
+        "source" : {
+          "checksum" : "356b5d2737629e8083fe15b66ef49260cf8f8b183b152269eab4e5e5e5690f4f",
+          "type" : "remote",
+          "url" : "https://github.com/ionic-team/capacitor-swift-pm/releases/download/8.0.2/Cordova.xcframework.zip"
+        },
+        "targetName" : "Cordova"
+      },
+      {
+        "kind" : {
+          "xcframework" : {
+
+          }
+        },
+        "packageRef" : {
+          "identity" : "capacitor-swift-pm",
+          "kind" : "remoteSourceControl",
+          "location" : "https://github.com/ionic-team/capacitor-swift-pm.git",
+          "name" : "capacitor-swift-pm"
+        },
+        "path" : "/Users/hj/Downloads/Line Reveal/LineReveal/build/SourcePackages/artifacts/capacitor-swift-pm/Capacitor/Capacitor.xcframework",
+        "source" : {
+          "checksum" : "733f538d25f68fdd26952a84a195ee7e5fae66f46b4724dfdabafa9ce88c6e1b",
+          "type" : "remote",
+          "url" : "https://github.com/ionic-team/capacitor-swift-pm/releases/download/8.0.2/Capacitor.xcframework.zip"
+        },
+        "targetName" : "Capacitor"
+      }
+    ],
+    "dependencies" : [
+      {
+        "basedOn" : null,
+        "packageRef" : {
+          "identity" : "capacitor-swift-pm",
+          "kind" : "remoteSourceControl",
+          "location" : "https://github.com/ionic-team/capacitor-swift-pm.git",
+          "name" : "capacitor-swift-pm"
+        },
+        "state" : {
+          "checkoutState" : {
+            "revision" : "13a39179b3df796f3bb2e70c47ccdd92593f34d2",
+            "version" : "8.0.2"
+          },
+          "name" : "sourceControlCheckout"
+        },
+        "subpath" : "capacitor-swift-pm"
+      },
+      {
+        "basedOn" : null,
+        "packageRef" : {
+          "identity" : "capapp-spm",
+          "kind" : "fileSystem",
+          "location" : "/Users/hj/Downloads/Line Reveal/LineReveal/ios/App/CapApp-SPM",
+          "name" : "CapApp-SPM"
+        },
+        "state" : {
+          "name" : "fileSystem",
+          "path" : "/Users/hj/Downloads/Line Reveal/LineReveal/ios/App/CapApp-SPM"
+        },
+        "subpath" : "capapp-spm"
+      },
+      {
+        "basedOn" : null,
+        "packageRef" : {
+          "identity" : "filesystem",
+          "kind" : "fileSystem",
+          "location" : "/Users/hj/Downloads/Line Reveal/LineReveal/node_modules/@capacitor/filesystem",
+          "name" : "filesystem"
+        },
+        "state" : {
+          "name" : "fileSystem",
+          "path" : "/Users/hj/Downloads/Line Reveal/LineReveal/node_modules/@capacitor/filesystem"
+        },
+        "subpath" : "filesystem"
+      },
+      {
+        "basedOn" : null,
+        "packageRef" : {
+          "identity" : "haptics",
+          "kind" : "fileSystem",
+          "location" : "/Users/hj/Downloads/Line Reveal/LineReveal/node_modules/@capacitor/haptics",
+          "name" : "haptics"
+        },
+        "state" : {
+          "name" : "fileSystem",
+          "path" : "/Users/hj/Downloads/Line Reveal/LineReveal/node_modules/@capacitor/haptics"
+        },
+        "subpath" : "haptics"
+      },
+      {
+        "basedOn" : null,
+        "packageRef" : {
+          "identity" : "ion-ios-filesystem",
+          "kind" : "remoteSourceControl",
+          "location" : "https://github.com/ionic-team/ion-ios-filesystem.git",
+          "name" : "ion-ios-filesystem"
+        },
+        "state" : {
+          "checkoutState" : {
+            "revision" : "0d81e26e828ff9582807e2339112cedf2e0fab85",
+            "version" : "1.1.2"
+          },
+          "name" : "sourceControlCheckout"
+        },
+        "subpath" : "ion-ios-filesystem"
+      },
+      {
+        "basedOn" : null,
+        "packageRef" : {
+          "identity" : "share",
+          "kind" : "fileSystem",
+          "location" : "/Users/hj/Downloads/Line Reveal/LineReveal/node_modules/@capacitor/share",
+          "name" : "share"
+        },
+        "state" : {
+          "name" : "fileSystem",
+          "path" : "/Users/hj/Downloads/Line Reveal/LineReveal/node_modules/@capacitor/share"
+        },
+        "subpath" : "share"
+      }
+    ],
+    "prebuilts" : [
+
+    ]
+  },
+  "version" : 7
+}

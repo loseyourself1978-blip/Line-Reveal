@@ -1,228 +1,165 @@
 /**
- * PinballGame.tsx — v3.0.0 (PRD 重写版)
- * Pinball Reveal 模式 React 入口
- * 
- * 严格按照 PRD v1.5.0：
- * 1. 生成 Sobel ImageData 传给 PinballEngine
- * 2. 引擎使用 Sobel 生成独特砖块形状
+ * PinballGame.tsx — v1.11.0
+ *
+ * 重大重构（v1.11.0）：
+ * 1. 砖块外观：暗灰/纯黑不透明立体展示（同Classic迷雾黑色）
+ * 2. 道具显示：道具图案显示在砖块上
+ * 3. 道具掉落：击中砖块后道具掉落，横板拾取激活
+ * 4. 道具叠加：道具有时效性，可以叠加使用
+ * 5. 初始状态：所有砖块遮挡背景，只显示人物轮廓
+ * 6. 无教程提示：删除"Slide to move paddle"等UI
  */
 
-import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { useGame } from '../hooks/useGame';
+import React, { useRef, useEffect, useCallback, useState } from 'react';
 import { PinballEngine } from '../game/PinballEngine';
+import { useGame } from '../hooks/useGame';
+import { BG_IMAGE_POOL } from '../data/levels';
 import { getPinballLevelConfig } from '../data/pinball-levels';
 import { LivesDisplay } from './LivesDisplay';
 
 interface PinballGameProps {
-    onBack?: () => void;
+    onBack: () => void;
+    onWin: () => void;
+    onLose: () => void;
 }
 
-// ─────────────────────────────────────────────────────────────
-// Sobel ImageData 生成（提取背景图特征给 PinballEngine）
-// ─────────────────────────────────────────────────────────────
-
-function loadImageData(src: string): Promise<ImageData> {
-    return new Promise((resolve, reject) => {
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.onload = () => {
-            // Downscale to ~200px for Sobel processing (performance)
-            const MAX_DIM = 200;
-            const scale = Math.min(MAX_DIM / img.width, MAX_DIM / img.height, 1);
-            const W = Math.floor(img.width * scale);
-            const H = Math.floor(img.height * scale);
-
-            const canvas = document.createElement('canvas');
-            canvas.width = W;
-            canvas.height = H;
-            const ctx = canvas.getContext('2d')!;
-            ctx.drawImage(img, 0, 0, W, H);
-
-            try {
-                const imageData = ctx.getImageData(0, 0, W, H);
-                resolve(imageData);
-            } catch (e) {
-                reject(e);
-            }
-        };
-        img.onerror = reject;
-        img.src = src;
-    });
-}
-
-// ─────────────────────────────────────────────────────────────
-// COMPONENT
-// ─────────────────────────────────────────────────────────────
-
-export function PinballGame({ onBack }: PinballGameProps = {}) {
+export const PinballGame: React.FC<PinballGameProps> = ({
+    onBack,
+    onWin,
+    onLose
+}) => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const engineRef = useRef<PinballEngine | null>(null);
-    const { currentLevel, endGame } = useGame();
+    const touchStartXRef = useRef<number>(0);
 
-    const [revealedPct, setRevealedPct] = useState(0);
-    const [ballsLeft, setBallsLeft] = useState(3);
-    const [activePUs, setActivePUs] = useState<string[]>([]);
-    const [timeElapsed, setTimeElapsed] = useState(0);
-    const [sobelReady, setSobelReady] = useState(false);
-    const [sobelImageData, setSobelImageData] = useState<ImageData | null>(null);
-    const [loadError, setLoadError] = useState(false);
+    const { currentPinballLevelId } = useGame();
+    const levelConfig = getPinballLevelConfig(currentPinballLevelId);
+    const bgImage = BG_IMAGE_POOL[(currentPinballLevelId - 1) % BG_IMAGE_POOL.length];
 
-    // stable ref for callbacks
-    const cbRef = useRef({ endGame });
-    cbRef.current = { endGame };
+    const [lives, setLives] = useState(3);
+    const [revealPercent, setRevealPercent] = useState(0);
 
-    const pinballCfg = getPinballLevelConfig(currentLevel.id);
-
-    // Load background and extract ImageData for Sobel brick layout
     useEffect(() => {
-        setSobelReady(false);
-        setSobelImageData(null);
-        setLoadError(false);
-
-        loadImageData(currentLevel.bgImage)
-            .then(data => {
-                setSobelImageData(data);
-                setSobelReady(true);
-            })
-            .catch(() => {
-                // Fallback: proceed without Sobel (simple grid)
-                setSobelReady(true);
-                setLoadError(true);
-            });
-    }, [currentLevel.bgImage, currentLevel.id]);
-
-    const startEngine = useCallback(() => {
-        if (!canvasRef.current || !pinballCfg || !sobelReady) return;
-
-        // Destroy old engine
-        if (engineRef.current) {
-            engineRef.current.stop();
-            engineRef.current = null;
-        }
+        if (!canvasRef.current) return;
 
         const engine = new PinballEngine(canvasRef);
         engineRef.current = engine;
 
-        engine.init({
-            bgImage: currentLevel.bgImage,
-            levelId: currentLevel.id,
-            initialBalls: pinballCfg.initialBalls ?? 3,
-            baseSpeed: pinballCfg.initialSpeed ?? 420,
-            unlockThreshold: pinballCfg.unlockThreshold ?? 0.70,
-            sobelImageData: sobelImageData ?? undefined,
+        // 强制设置 canvas 尺寸
+        const canvas = canvasRef.current;
+        const updateCanvasSize = () => {
+            const rect = canvas.getBoundingClientRect();
+            canvas.width = Math.round(rect.width);
+            canvas.height = Math.round(rect.height);
+            console.log('PinballGame: Canvas size set to', canvas.width, 'x', canvas.height);
+        };
 
-            onWon: () => {
-                const pct = engine.getRevealedPercent();
-                cbRef.current.endGame(true, pct, engine.timeElapsed, false);
-            },
-
-            onLost: () => {
-                const pct = engine.getRevealedPercent();
-                cbRef.current.endGame(false, pct, engine.timeElapsed, false);
-            },
+        // 延迟一点以确保 DOM 已完全渲染
+        requestAnimationFrame(() => {
+            updateCanvasSize();
+            engine.init({
+                levelId: currentPinballLevelId,
+                bgImage,
+                unlockThreshold: levelConfig.unlockThreshold,
+                includeSpirits: levelConfig.spiritGuardRatio > 0,
+                includeShields: levelConfig.shieldEnabled,
+                onLivesZero: () => {
+                    onLose();
+                },
+                onWonClick: () => {
+                    onWin();
+                }
+            });
         });
 
-        setBallsLeft(pinballCfg.initialBalls ?? 3);
-    }, [currentLevel, pinballCfg, sobelReady, sobelImageData]);
+        // 定期更新UI状态
+        const uiInterval = setInterval(() => {
+            if (engineRef.current) {
+                setLives(engineRef.current.lives);
+                setRevealPercent(engineRef.current.revealPercent);
+            }
+        }, 100);
 
-    // Start engine when level changes AND Sobel data is ready
-    useEffect(() => {
-        if (sobelReady) {
-            startEngine();
-        }
         return () => {
-            engineRef.current?.stop();
-            engineRef.current = null;
+            clearInterval(uiInterval);
+            engine.stop();
         };
-    }, [sobelReady, startEngine]);
+    }, [currentPinballLevelId, bgImage, levelConfig, onWin, onLose]);
 
-    // Poll engine state every 300ms for HUD updates
-    useEffect(() => {
-        const timer = setInterval(() => {
-            const eng = engineRef.current;
-            if (!eng) return;
-            setRevealedPct(eng.getRevealedPercent());
-            setBallsLeft(eng.remainingBalls);
-            setActivePUs(eng.getActivePowerUpTypes());
-            setTimeElapsed(Math.floor(eng.timeElapsed));
-        }, 300);
-        return () => clearInterval(timer);
+    const handleTouchStart = useCallback((e: React.TouchEvent) => {
+        e.preventDefault();
+        touchStartXRef.current = e.touches[0].clientX;
+    }, []);
+
+    const handleTouchMove = useCallback((e: React.TouchEvent) => {
+        e.preventDefault();
+        if (!canvasRef.current || !engineRef.current) return;
+
+        const rect = canvasRef.current.getBoundingClientRect();
+        const x = e.touches[0].clientX - rect.left;
+        engineRef.current.handleTouch(x);
+    }, []);
+
+    const handleTouchEnd = useCallback((e: React.TouchEvent) => {
+        e.preventDefault();
+        engineRef.current?.handleTap();
+    }, []);
+
+    const handleMouseDown = useCallback((e: React.MouseEvent) => {
+        if (!canvasRef.current || !engineRef.current) return;
+        const rect = canvasRef.current.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        engineRef.current.handleTouch(x);
+    }, []);
+
+    const handleMouseMove = useCallback((e: React.MouseEvent) => {
+        if (e.buttons !== 1 || !canvasRef.current || !engineRef.current) return;
+        const rect = canvasRef.current.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        engineRef.current.handleTouch(x);
+    }, []);
+
+    const handleClick = useCallback(() => {
+        engineRef.current?.handleTap();
     }, []);
 
     return (
-        <div className="fixed inset-0 bg-slate-900" style={{ touchAction: 'none' }}>
-            {/* Canvas: full size, behind HUD */}
+        <div className="w-full h-full relative bg-black overflow-hidden">
+            {/* 游戏Canvas - 设置显式尺寸以确保正确渲染 */}
             <canvas
                 ref={canvasRef}
-                className="absolute inset-0 w-full h-full"
-                style={{ touchAction: 'none', display: 'block' }}
+                style={{ width: '100%', height: '100%', display: 'block' }}
+                onTouchStart={handleTouchStart}
+                onTouchMove={handleTouchMove}
+                onTouchEnd={handleTouchEnd}
+                onMouseDown={handleMouseDown}
+                onMouseMove={handleMouseMove}
+                onClick={handleClick}
             />
 
-            {/* Loading overlay while Sobel data loads */}
-            {!sobelReady && (
-                <div className="absolute inset-0 flex items-center justify-center bg-slate-900/80 z-20">
-                    <div className="text-white text-center">
-                        <div className="w-8 h-8 border-2 border-yellow-400 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
-                        <p className="text-sm opacity-70">Loading level...</p>
-                    </div>
-                </div>
-            )}
+            {/* 生命显示 */}
+            <LivesDisplay lives={lives} maxLives={3} />
 
-            {/* HUD overlay */}
-            <div className="absolute top-0 left-0 right-0 z-10 pt-14 px-4 pointer-events-none">
-                <div className="flex items-center justify-between">
-                    <div className="text-white drop-shadow-md">
-                        <div className="text-xs opacity-60">Level {currentLevel.id}</div>
-                        <div className="text-lg font-bold leading-tight">{currentLevel.title}</div>
-                    </div>
-                    <LivesDisplay
-                        lives={ballsLeft}
-                        maxLives={pinballCfg?.initialBalls ?? 3}
-                    />
-                </div>
-
-                {/* Progress bar */}
-                <div className="mt-3 h-1.5 bg-white/20 rounded-full overflow-hidden">
-                    <div
-                        className="h-full bg-gradient-to-r from-yellow-400 to-orange-500 rounded-full transition-all duration-300"
-                        style={{ width: `${revealedPct * 100}%` }}
-                    />
-                </div>
-
-                {/* Timer */}
-                <div className="mt-1 text-center text-white/60 text-xs">
-                    Time: {timeElapsed}s
+            {/* 解锁进度 */}
+            <div className="absolute top-4 left-1/2 transform -translate-x-1/2">
+                <div className="bg-black/50 rounded-full px-4 py-1">
+                    <span className="text-white text-sm font-medium">
+                        {Math.round(revealPercent * 100)}%
+                    </span>
                 </div>
             </div>
 
-            {/* Active power-up badges */}
-            {activePUs.length > 0 && (
-                <div className="absolute right-3 z-10 pointer-events-none"
-                     style={{ top: '160px' }}>
-                    <div className="flex flex-col gap-1">
-                        {activePUs.map((type, i) => (
-                            <div key={i}
-                                 className="bg-yellow-400/90 text-slate-900 px-2 py-0.5 rounded-full text-xs font-bold shadow">
-                                {type === 'wide_paddle' && 'WIDE PADDLE'}
-                                {type === 'multi_ball' && 'MULTI BALL'}
-                                {type === 'slow_motion' && 'SLOW MO'}
-                                {type === 'fireball' && 'FIREBALL'}
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            )}
-
-            {/* Tutorial hint — level 1 only */}
-            {currentLevel.id === 1 && (
-                <div className="absolute bottom-20 left-0 right-0 flex justify-center z-10 pointer-events-none">
-                    <div className="bg-black/50 backdrop-blur-sm rounded-xl px-5 py-2.5">
-                        <p className="text-white text-sm text-center">
-                            Slide to move paddle · Tap to launch ball
-                        </p>
-                    </div>
-                </div>
-            )}
+            {/* 返回按钮 */}
+            <button
+                onClick={onBack}
+                className="absolute top-4 left-4 w-10 h-10 bg-black/50 rounded-full flex items-center justify-center text-white"
+            >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M15 18l-6-6 6-6" />
+                </svg>
+            </button>
         </div>
     );
-}
+};
+
+export default PinballGame;

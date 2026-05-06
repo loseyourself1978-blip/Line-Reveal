@@ -1,1239 +1,1623 @@
 /**
- * PinballEngine.ts — v3.0.0 (PRD 重写版)
- * Pinball Reveal Mode Engine
- * 
- * 严格按照 PRD v1.5.0 验收标准重写：
- * 1. Sobel 边缘检测生成独特砖块形状（调用 BrickLayout.ts）
- * 2. 半透明白色砖块 + 背景纹理透出
- * 3. Spirit Guard → SmallSpirit 释放 + 弹球偏转 ±20°
- * 4. BrickLayout.ts 集成
+ * Pinball Engine — v1.11.0
+ *
+ * 重大重构（v1.11.0）：
+ * 1. 砖块外观：暗灰/纯黑不透明立体展示（同Classic模式迷雾黑色）
+ * 2. 道具显示：道具图案显示在砖块上
+ * 3. 道具掉落：击中砖块后道具掉落，横板拾取激活
+ * 4. 道具叠加：道具有时效性，可以叠加使用
+ * 5. 初始状态：所有砖块遮挡背景，只显示人物轮廓（Sobel边缘检测）
+ * 6. 无教程提示：删除"Slide to move paddle"等UI
  */
 
 import type { RefObject } from 'react';
-import { audioManager } from './AudioManager';
-import { generateBrickLayout, calcRevealedPercent, type BrickDef } from './BrickLayout';
+import type { Point } from './math';
 
-// ─────────────────────────────────────────────────────────────
-// CONSTANTS
-// ─────────────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════
+// Type Definitions
+// ═══════════════════════════════════════════════════════════════════════════
 
-const BALL_RADIUS = 8;
-const PADDLE_HEIGHT = 14;
-const MAX_BALLS = 5;
-const TRAIL_LEN = 12;
-const POWERUP_DURATION = 7000; // ms
-const HAPTIC_MIN_INTERVAL = 100; // ms
+export type BrickType = 'standard' | 'tough' | 'spirit_guard' | 'explosive' | 'shield' | 'bonus';
 
-// Spirit deflection ±20° in radians
-const SPIRIT_DEFLECT_MAX = (20 * Math.PI) / 180;
+export type PowerUpType = 'multi_ball' | 'wide_paddle' | 'slow_motion' | 'laser' | 'fireball' | 'short_paddle' | 'speed_up';
 
-// ─────────────────────────────────────────────────────────────
-// TYPES
-// ─────────────────────────────────────────────────────────────
-
-export type BrickType = 'standard' | 'tough' | 'spirit_guard' | 'explosive' | 'shield' | 'bonus' | 'empty';
-export type PowerUpType = 'wide_paddle' | 'multi_ball' | 'slow_motion' | 'fireball';
 export type SpiritType = 'butterfly' | 'scorpion' | 'spider';
 
-interface Ball {
-    x: number;
-    y: number;
-    vx: number;
-    vy: number;
+export interface Brick {
+    id: string;
+    gridX: number;
+    gridY: number;
+    type: BrickType;
+    hp: number;
+    maxHp: number;
+    revealed: boolean;
+    pixelX: number;
+    pixelY: number;
+    pixelRight: number;
+    pixelBottom: number;
+    powerUpType?: PowerUpType;  // 道具类型绑定砖块
+    spiritType?: SpiritType;
+}
+
+export interface Ball {
+    pos: Point;
+    velocity: Point;
+    radius: number;
     active: boolean;
     isFireball: boolean;
-    trail: number[]; // flat [x0,y0,x1,y1,...] max TRAIL_LEN*2
+    trail: Float32Array;
+    trailHead: number;
+    trailCount: number;
 }
 
-interface PowerUp {
-    type: PowerUpType;
-    expiresAt: number;
-}
-
-interface FallingPowerUp {
-    type: PowerUpType;
-    x: number;
-    y: number;
-}
-
-// SmallSpirit entity for Spirit Guard mechanic
-interface SmallSpirit {
-    x: number;
-    y: number;
-    vx: number;
-    vy: number;
+export interface SmallSpirit {
+    pos: Point;
+    velocity: Point;
     type: SpiritType;
-    radius: number; // collision radius
-    pulsePhase: number; // for visual animation
+    radius: number;
+    pulsePhase: number;
     active: boolean;
 }
 
-export interface PinballConfig {
-    bgImage: string;
-    levelId: number;
-    initialBalls?: number;
-    baseSpeed?: number;
-    unlockThreshold?: number;
-    onWon?: () => void;
-    onLost?: () => void;
-    // Sobel ImageData for brick layout generation
-    sobelImageData?: ImageData;
+// 掉落道具
+export interface FallingPowerUp {
+    type: PowerUpType;
+    x: number;          // 当前X坐标
+    y: number;          // 当前Y坐标
+    velocityY: number;   // 下落速度
+    createdAt: number;   // 创建时间戳
+    expiresAt: number;   // 过期时间戳
+    active: boolean;
 }
 
-// ─────────────────────────────────────────────────────────────
-// ENGINE
-// ─────────────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════
+// Constants
+// ═══════════════════════════════════════════════════════════════════════════
+
+const GRID_WIDTH = 20;
+const GRID_HEIGHT = 30;
+const MAX_TRAIL_LEN = 12;
+const MAX_BALLS = 6;
+const MAX_FALLING_POWERUPS = 10;
+const BALL_RADIUS = 8;
+const BALL_SPEED = 400;
+const PADDLE_WIDTH_RATIO = 0.22;
+const POWERUP_DURATION = 8000;
+const FIREBALL_DURATION = 5000;
+const SLOW_MO_DURATION = 5000;
+const FALLING_POWERUP_SPEED = 150;  // px/s
+const FALLING_POWERUP_LIFETIME = 8000;  // 8秒
+
+// 砖块暗色配色（纯黑/暗灰，遮挡背景）
+const BRICK_COLORS: Record<BrickType, { fill: string; stroke: string }> = {
+    standard: { fill: '#0d0d0d', stroke: '#1a1a1a' },
+    tough: { fill: '#1a1a2e', stroke: '#2d4a6e' },
+    spirit_guard: { fill: '#1a1a1a', stroke: '#e67e22' },
+    explosive: { fill: '#0d0d0d', stroke: '#c0392b' },
+    shield: { fill: '#2c3e50', stroke: '#7f8c8d' },
+    bonus: { fill: '#1a1a1a', stroke: '#f39c12' }
+};
+
+const BONUS_POWERUPS: PowerUpType[] = ['multi_ball', 'wide_paddle', 'slow_motion', 'laser', 'fireball'];
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Brick Layout Generator
+// ═══════════════════════════════════════════════════════════════════════════
+
+interface LayoutConfig {
+    gridWidth: number;
+    gridHeight: number;
+    levelId: number;
+    includeSpirits: boolean;
+    includeShields: boolean;
+}
+
+class BrickLayout {
+    static async generateFromImage(imageSrc: string, config: LayoutConfig): Promise<Brick[]> {
+        const img = await this.loadImage(imageSrc);
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+
+        canvas.width = config.gridWidth;
+        canvas.height = config.gridHeight;
+        ctx.drawImage(img, 0, 0, config.gridWidth, config.gridHeight);
+
+        const imageData = ctx.getImageData(0, 0, config.gridWidth, config.gridHeight);
+        const edgeMap = this.detectEdges(imageData);
+
+        return this.createBricksFromEdgeMap(edgeMap, config);
+    }
+
+    private static loadImage(src: string): Promise<HTMLImageElement> {
+        return new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => resolve(img);
+            img.onerror = reject;
+            img.src = new URL(src, window.location.origin).href;
+        });
+    }
+
+    private static detectEdges(imageData: ImageData): number[][] {
+        const { width, height, data } = imageData;
+        const grayscale = new Float32Array(width * height);
+        for (let i = 0; i < data.length; i += 4) {
+            grayscale[i / 4] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        }
+
+        const kernelX = [[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]];
+        const kernelY = [[-1, -2, -1], [0, 0, 0], [1, 2, 1]];
+
+        const edges = Array.from({ length: height }, () => Array(width).fill(0));
+
+        for (let row = 1; row < height - 1; row++) {
+            for (let col = 1; col < width - 1; col++) {
+                let gx = 0, gy = 0;
+                for (let ky = -1; ky <= 1; ky++) {
+                    for (let kx = -1; kx <= 1; kx++) {
+                        const idx = (row + ky) * width + (col + kx);
+                        gx += grayscale[idx] * kernelX[ky + 1][kx + 1];
+                        gy += grayscale[idx] * kernelY[ky + 1][kx + 1];
+                    }
+                }
+                edges[row][col] = Math.sqrt(gx * gx + gy * gy);
+            }
+        }
+
+        return edges;
+    }
+
+    private static createBricksFromEdgeMap(edgeMap: number[][], config: LayoutConfig): Brick[] {
+        const height = edgeMap.length;
+        const width = edgeMap[0].length;
+        const bricks: Brick[] = [];
+
+        let maxEdge = 0;
+        for (let row = 0; row < height; row++) {
+            for (let col = 0; col < width; col++) {
+                if (edgeMap[row][col] > maxEdge) maxEdge = edgeMap[row][col];
+            }
+        }
+
+        const threshold = maxEdge * 0.15;
+        const insideMap: boolean[][] = Array.from({ length: height }, () => Array(width).fill(false));
+
+        for (let row = 0; row < height; row++) {
+            for (let col = 0; col < width; col++) {
+                insideMap[row][col] = edgeMap[row][col] < threshold;
+            }
+        }
+
+        const outsideMap = this.floodFillOutside(insideMap);
+
+        let brickId = 0;
+        const spiritTypes: SpiritType[] = ['butterfly', 'scorpion', 'spider'];
+
+        for (let row = 0; row < height; row++) {
+            for (let col = 0; col < width; col++) {
+                const isInside = !outsideMap[row][col];
+
+                if (isInside) {
+                    const rand = Math.random();
+                    let type: BrickType = 'standard';
+                    let hp = 1;
+                    let spiritType: SpiritType | undefined;
+                    let powerUpType: PowerUpType | undefined;
+
+                    if (config.includeSpirits && rand < 0.12) {
+                        type = 'spirit_guard';
+                        spiritType = spiritTypes[Math.floor(Math.random() * spiritTypes.length)];
+                    } else if (rand < 0.22) {
+                        type = 'explosive';
+                    } else if (rand < 0.32) {
+                        type = 'bonus';
+                        powerUpType = BONUS_POWERUPS[Math.floor(Math.random() * BONUS_POWERUPS.length)];
+                    } else if (config.levelId > 10 && rand < 0.52) {
+                        type = 'tough';
+                        hp = config.levelId > 20 ? 3 : 2;
+                    }
+
+                    bricks.push({
+                        id: `brick-${brickId++}`,
+                        gridX: col,
+                        gridY: row,
+                        type,
+                        hp,
+                        maxHp: hp,
+                        revealed: false,
+                        pixelX: 0, pixelY: 0, pixelRight: 0, pixelBottom: 0,
+                        spiritType,
+                        powerUpType
+                    });
+                } else if (config.includeShields && Math.random() < 0.3) {
+                    bricks.push({
+                        id: `brick-${brickId++}`,
+                        gridX: col,
+                        gridY: row,
+                        type: 'shield',
+                        hp: Infinity,
+                        maxHp: Infinity,
+                        revealed: false,
+                        pixelX: 0, pixelY: 0, pixelRight: 0, pixelBottom: 0
+                    });
+                }
+            }
+        }
+
+        return bricks;
+    }
+
+    private static floodFillOutside(insideMap: boolean[][]): boolean[][] {
+        const height = insideMap.length;
+        const width = insideMap[0].length;
+        const outsideMap: boolean[][] = Array.from({ length: height }, () => Array(width).fill(false));
+        const visited: boolean[][] = Array.from({ length: height }, () => Array(width).fill(false));
+
+        const queue: [number, number][] = [];
+        const corners: [number, number][] = [
+            [0, 0], [0, width - 1], [height - 1, 0], [height - 1, width - 1]
+        ];
+
+        corners.forEach(([r, c]) => {
+            if (r >= 0 && r < height && c >= 0 && c < width && !insideMap[r][c]) {
+                queue.push([r, c]);
+                visited[r][c] = true;
+                outsideMap[r][c] = true;
+            }
+        });
+
+        while (queue.length > 0) {
+            const [row, col] = queue.shift()!;
+            const neighbors: [number, number][] = [
+                [row - 1, col], [row + 1, col], [row, col - 1], [row, col + 1]
+            ];
+
+            neighbors.forEach(([nr, nc]) => {
+                if (nr >= 0 && nr < height && nc >= 0 && nc < width &&
+                    !visited[nr][nc] && !insideMap[nr][nc]) {
+                    visited[nr][nc] = true;
+                    outsideMap[nr][nc] = true;
+                    queue.push([nr, nc]);
+                }
+            });
+        }
+
+        return outsideMap;
+    }
+
+    static generateTestLayout(config: LayoutConfig): Brick[] {
+        const bricks: Brick[] = [];
+        let id = 0;
+
+        for (let row = 0; row < Math.floor(config.gridHeight * 0.6); row++) {
+            for (let col = 0; col < config.gridWidth; col++) {
+                const rand = Math.random();
+                let type: BrickType = 'standard';
+                let hp = 1;
+                let powerUpType: PowerUpType | undefined;
+
+                if (config.includeSpirits && rand < 0.1) {
+                    type = 'spirit_guard';
+                } else if (rand < 0.15) {
+                    type = 'explosive';
+                } else if (rand < 0.2) {
+                    type = 'bonus';
+                    powerUpType = BONUS_POWERUPS[Math.floor(Math.random() * BONUS_POWERUPS.length)];
+                }
+
+                bricks.push({
+                    id: `brick-${id++}`,
+                    gridX: col,
+                    gridY: row,
+                    type,
+                    hp,
+                    maxHp: hp,
+                    revealed: false,
+                    pixelX: 0, pixelY: 0, pixelRight: 0, pixelBottom: 0,
+                    powerUpType
+                });
+            }
+        }
+
+        return bricks;
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Pinball Engine
+// ═══════════════════════════════════════════════════════════════════════════
 
 export class PinballEngine {
     private canvasRef: RefObject<HTMLCanvasElement | null>;
     private ctx: CanvasRenderingContext2D | null = null;
     private bgImage: HTMLImageElement | null = null;
-
-    // Canvas dimensions
-    private W = 390;
-    private H = 844;
-
-    // Brick area (top 62% of canvas for bricks, rest for paddle/gameplay)
-    private brickAreaH = 0;
-    private brickGridW = 20; // PRD decision Q5: 20 columns
-    private brickGridH = 30;  // PRD decision Q5: 30 rows
-    private cellW = 0; // pixel width per grid cell
-    private cellH = 0; // pixel height per grid cell
-
-    // Game objects
-    public bricks: BrickDef[] = [];
-    private balls: Ball[] = [];
-    private activePowerUps: PowerUp[] = [];
-    private fallingPowerUps: FallingPowerUp[] = [];
-    private smallSpirits: SmallSpirit[] = [];
-
-    // Paddle
-    private paddleX = 0;
-    private paddleY = 0;
-    private paddleW = 0;
-    private paddleBaseW = 0;
-    private targetPaddleX: number | null = null;
-
-    // State
-    public isWon = false;
-    public isLost = false;
-    public timeElapsed = 0;
-    public ballsRemaining = 3;
-    private _revealedCount = 0;
-    private _totalBricks = 0;
-    private _launchPending = true;
-    private _won = false;
-    private _slowMotionActive = false;
-
-    // Config
-    private baseSpeed = 420;
-    private unlockThreshold = 0.70;
-    private initialBalls = 3;
-    private levelId = 1;
-    private onWon: (() => void) | null = null;
-    private onLost: (() => void) | null = null;
-
-    // Loop
-    private isRunning = false;
-    private animId = 0;
-    private lastT = 0;
-    private _boundLoop: (t: number) => void;
-
-    // Haptic throttle
-    private _lastHapticT = 0;
-
-    // Pre-computed blurred background
-    private blurBg: HTMLCanvasElement | null = null;
-
-    // Pre-computed revealed bitmap canvas (incremental render optimization)
+    private blurredBgCanvas: HTMLCanvasElement | null = null;
     private revealedCanvas: HTMLCanvasElement | null = null;
     private revealedCtx: CanvasRenderingContext2D | null = null;
 
-    // Sobel ImageData for brick layout
-    private sobelImageData: ImageData | null = null;
+    private isRunning = false;
+    private animationId = 0;
+    private lastFrameTime = 0;
+    private _imageLoadTimeout = 0;
+
+    private canvasWidth = 0;
+    private canvasHeight = 0;
+    private brickW = 0;
+    private brickH = 0;
+
+    private bricks: Brick[] = [];
+    private revealedCount = 0;
+    private totalBricks = 0;
+    private _brickGridMap: Map<string, number> = new Map();
+
+    private balls: Ball[] = [];
+    private launchPending = false;
+
+    private paddleX = 0;
+    private paddleY = 0;
+    private paddleHalfW = 0;
+    private paddleTop = 0;
+    private paddleBottom = 0;
+    private paddleFlashTime = 0;
+
+    private spirits: SmallSpirit[] = [];
+
+    // 掉落道具
+    private fallingPowerUps: FallingPowerUp[] = [];
+
+    // 道具效果时间戳（用于叠加）
+    private widePaddleExpiresAt = 0;
+    private slowMoExpiresAt = 0;
+    private fireballExpiresAt = 0;
+    private shortPaddleExpiresAt = 0;
+    private speedUpExpiresAt = 0;
+
+    public lives = 3;
+    public isWon = false;
+    public winAnimProgress = 0;
+    public showTapHint = false;
+    public wowPlayed = false;
+    public levelTimeElapsed = 0;
+    public unlockThreshold = 0.7;
+
+    public onLivesZero: (() => void) | null = null;
+    public onWonClick: (() => void) | null = null;
+
+    private _candidateBuffer: number[] = [];
 
     constructor(canvasRef: RefObject<HTMLCanvasElement | null>) {
         this.canvasRef = canvasRef;
-        this._boundLoop = this._loop.bind(this);
     }
 
-    // ── PUBLIC: init ──────────────────────────────────────────
+    init(config: {
+        levelId: number;
+        bgImage: string;
+        unlockThreshold?: number;
+        includeSpirits?: boolean;
+        includeShields?: boolean;
+        onLivesZero?: () => void;
+        onWonClick?: () => void;
+    }) {
+        console.log('PinballEngine.init: Starting with config:', { levelId: config.levelId, bgImage: config.bgImage });
 
-    init(config: PinballConfig) {
         const canvas = this.canvasRef.current;
-        if (!canvas) return;
-
-        // 1. Size the canvas correctly FIRST
-        const rect = canvas.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
-            canvas.width = Math.floor(rect.width * window.devicePixelRatio);
-            canvas.height = Math.floor(rect.height * window.devicePixelRatio);
-        } else {
-            canvas.width = 390;
-            canvas.height = 844;
+        if (!canvas) {
+            console.error('PinballEngine.init: Canvas not found!');
+            return;
         }
-
-        this.W = canvas.width;
-        this.H = canvas.height;
 
         this.ctx = canvas.getContext('2d');
-        if (!this.ctx) return;
+        if (!this.ctx) {
+            console.error('PinballEngine.init: Canvas context not found!');
+            return;
+        }
 
-        // 2. Stop any previous run
         this.stop();
-
-        // 3. Reset state
-        this.bricks = [];
-        this.balls = [];
-        this.activePowerUps = [];
-        this.fallingPowerUps = [];
-        this.smallSpirits = [];
         this.isWon = false;
-        this.isLost = false;
-        this._won = false;
-        this.timeElapsed = 0;
-        this._revealedCount = 0;
-        this._totalBricks = 0;
-        this._launchPending = true;
-        this._slowMotionActive = false;
+        this.winAnimProgress = 0;
+        this.showTapHint = false;
+        this.wowPlayed = false;
+        this.levelTimeElapsed = 0;
+        this.lives = 3;
+        this.unlockThreshold = config.unlockThreshold ?? 0.7;
+        this.onLivesZero = config.onLivesZero ?? null;
+        this.onWonClick = config.onWonClick ?? null;
 
-        // 4. Config
-        this.levelId = config.levelId;
-        this.baseSpeed = config.baseSpeed ?? 420;
-        this.unlockThreshold = config.unlockThreshold ?? 0.70;
-        this.initialBalls = config.initialBalls ?? 3;
-        this.ballsRemaining = this.initialBalls;
-        this.onWon = config.onWon ?? null;
-        this.onLost = config.onLost ?? null;
-        this.sobelImageData = config.sobelImageData ?? null;
+        // 清空掉落道具
+        this.fallingPowerUps = [];
 
-        // 5. Calculate brick area dimensions
-        this.brickAreaH = Math.floor(this.H * 0.62);
-        this.cellW = this.W / this.brickGridW;
-        this.cellH = this.brickAreaH / this.brickGridH;
-
-        // 6. Setup revealed bitmap canvas (for incremental reveal)
-        this._setupRevealedCanvas();
-
-        // 7. Paddle
-        this.paddleBaseW = this.W * 0.24;
-        this.paddleW = this.paddleBaseW;
-        this.paddleX = this.W / 2;
-        this.paddleY = this.H - Math.floor(this.H * 0.10);
-
-        // 8. Generate bricks using Sobel (or fallback)
-        this._generateBricks();
-
-        // 9. Spawn initial ball on paddle (waiting for launch)
-        this._spawnBall(false);
-
-        // 10. Input
-        canvas.addEventListener('pointermove', this._onPointerMove, { passive: true });
-        canvas.addEventListener('pointerdown', this._onPointerDown);
-
-        // 11. Load background then start
-        this.bgImage = new Image();
-        this.bgImage.crossOrigin = 'anonymous';
-        this.bgImage.onload = () => {
-            this._buildBlurBg();
-            this._render();
-        };
-        this.bgImage.onerror = () => {
-            this._render();
-        };
-        this.bgImage.src = config.bgImage;
-
-        // 12. Start game loop
-        this.lastT = performance.now();
-        this._render();
-        this.isRunning = true;
-        requestAnimationFrame(this._boundLoop);
-    }
-
-    stop() {
-        this.isRunning = false;
-        cancelAnimationFrame(this.animId);
-
-        const canvas = this.canvasRef.current;
-        if (canvas) {
-            canvas.removeEventListener('pointermove', this._onPointerMove);
-            canvas.removeEventListener('pointerdown', this._onPointerDown);
-        }
-    }
-
-    // ── REVEALED BITMAP CANVAS ────────────────────────────────
-
-    private _setupRevealedCanvas() {
         this.revealedCanvas = document.createElement('canvas');
-        this.revealedCanvas.width = this.W;
-        this.revealedCanvas.height = this.H;
-        this.revealedCtx = this.revealedCanvas.getContext('2d');
+        this.revealedCtx = this.revealedCanvas.getContext('2d')!;
+
+        this.bgImage = new Image();
+
+        // 先设置回调，再设置src（避免缓存图片的onload丢失）
+        this.bgImage.onload = async () => {
+            console.log('PinballEngine: onload fired!');
+            clearTimeout(this._imageLoadTimeout);
+            console.log('PinballEngine: About to load bricks...');
+            await this.loadBricks(config);
+            console.log('PinballEngine: Bricks loaded, about to resize...');
+            this.resize();
+            console.log('PinballEngine: Resize done, preparing background and starting...');
+            // resize() 之后才 prepareBackground()，确保 canvasWidth/Height 已设置
+            if (this.bgImage) this.prepareBackground();
+            this.lastFrameTime = performance.now();
+            this.start();
+            console.log('PinballEngine: Started!');
+        };
+        this.bgImage.onerror = async () => {
+            console.warn('PinballEngine: onerror fired!');
+            clearTimeout(this._imageLoadTimeout);
+            console.warn('PinballEngine: bgImage onerror, using test layout');
+            await this.loadBricks(config);
+            this.resize();
+            this.lastFrameTime = performance.now();
+            this.start();
+        };
+
+        this.bgImage.src = new URL(config.bgImage, window.location.origin).href;
+        console.log('PinballEngine: Image src set to:', this.bgImage.src);
+
+        // 超时保护：5秒后强制开始（缩短到5秒加速调试）
+        this._imageLoadTimeout = window.setTimeout(async () => {
+            console.warn('PinballEngine: Image load timeout, forcing start');
+            await this.loadBricks(config);
+            this.resize();
+            this.lastFrameTime = performance.now();
+            this.start();
+        }, 5000);
+
+        this.resize();
+        window.addEventListener('resize', () => this.resize());
+
+        this.initPaddle();
+        this.initBalls();
+
+        // ❌ 不再这里start，等砖块加载完再start
     }
 
-    // ── BACKGROUND ────────────────────────────────────────────
-
-    private _buildBlurBg() {
-        if (!this.bgImage) return;
-        const W = this.W, H = this.H;
-
-        const out = document.createElement('canvas');
-        out.width = W;
-        out.height = H;
-        const oc = out.getContext('2d')!;
-
-        // Draw bg letterboxed
-        const scale = Math.min(W / this.bgImage.width, H / this.bgImage.height);
-        const iw = this.bgImage.width * scale;
-        const ih = this.bgImage.height * scale;
-        const ox = (W - iw) / 2;
-        const oy = (H - ih) / 2;
-        oc.drawImage(this.bgImage, ox, oy, iw, ih);
-
-        // Darken overlay (so bricks stand out)
-        oc.fillStyle = 'rgba(0,0,0,0.70)';
-        oc.fillRect(0, 0, W, H);
-
-        this.blurBg = out;
-    }
-
-    // ── BRICK GENERATION (Sobel-based) ────────────────────────
-
-    private _generateBricks() {
-        // Level-based config (per PRD table 1.6)
-        const levelId = this.levelId;
-        const isTutorial = levelId <= 5;
-        const isAdvanced = levelId >= 6 && levelId <= 15;
-        const isExpert = levelId >= 16 && levelId <= 23;
-        const isMaster = levelId >= 24;
-
-        // Spirit Guard: 1-5关 = 0%, 6-15关 = 8-12%, 16-23关 = 12-18%, 24+关 = 15-22%
-        let spiritGuardRatio = 0;
-        if (isAdvanced) spiritGuardRatio = 0.08 + (levelId - 6) * 0.004;
-        else if (isExpert) spiritGuardRatio = 0.12 + (levelId - 16) * 0.006;
-        else if (isMaster) spiritGuardRatio = 0.15 + (levelId - 24) * 0.007;
-
-        // Shield/Tough: 6关以上
-        const shieldEnabled = !isTutorial;
-        const toughEnabled = !isTutorial;
-
-        // Explosive/Bonus ratio (10%~15% internal)
-        const explosiveRatio = 0.10 + (levelId % 5) * 0.01;
-        const bonusRatio = 0.05 + (levelId % 3) * 0.01;
-
-        if (this.sobelImageData) {
-            // Use BrickLayout.ts Sobel-based generation
-            this.bricks = generateBrickLayout(this.sobelImageData, {
-                levelId,
-                gridW: this.brickGridW,
-                gridH: this.brickGridH,
-                spiritGuardRatio,
-                shieldEnabled,
-                toughEnabled,
-                explosiveRatio,
-                bonusRatio,
-            });
-        } else {
-            // Fallback: simple grid (should not happen if sobelImageData provided)
-            this._generateFallbackBricks();
-        }
-
-        // Count non-shield, non-empty bricks for progress
-        const validBricks = this.bricks.filter(b => b.type !== 'shield' && b.type !== 'empty');
-        this._totalBricks = validBricks.length;
-        this._revealedCount = 0;
-    }
-
-    private _generateFallbackBricks() {
-        // Fallback simple grid (used when sobelImageData not available)
-        let id = 0;
-        for (let row = 0; row < this.brickGridH; row++) {
-            for (let col = 0; col < this.brickGridW; col++) {
-                const seed = (this.levelId * 31 + row * 97 + col * 17) & 0xffff;
-                const rand = (seed % 1000) / 1000;
-
-                let type: BrickType = 'standard';
-                let hp = 1;
-
-                // Simple probability distribution
-                if (rand < 0.04) type = 'spirit_guard';
-                else if (rand < 0.08) type = 'explosive';
-                else if (rand < 0.12) type = 'bonus';
-                else if (rand < 0.22) {
-                    type = 'tough';
-                    hp = this.levelId >= 16 ? 3 : 2;
-                }
-
-                this.bricks.push({
-                    id: `brick_${id++}`,
-                    gridX: col,
-                    gridY: row,
-                    type,
-                    hp,
-                    revealed: false,
-                    spiritReleased: false,
-                });
-                this._totalBricks++;
-            }
-        }
-    }
-
-    // ── BALL MANAGEMENT ───────────────────────────────────────
-
-    private _spawnBall(active: boolean) {
-        const vx = active ? ((Math.random() - 0.5) * 0.6 * this.baseSpeed) : 0;
-        const vy = active ? -this.baseSpeed : 0;
-        this.balls.push({
-            x: this.paddleX,
-            y: this.paddleY - BALL_RADIUS - PADDLE_HEIGHT / 2,
-            vx,
-            vy,
-            active,
-            isFireball: false,
-            trail: [],
-        });
-    }
-
-    // ── SMALL SPIRIT MANAGEMENT (PRD 1.3) ─────────────────────
-
-    private _spawnSmallSpirit(x: number, y: number) {
-        const types: SpiritType[] = ['butterfly', 'scorpion', 'spider'];
-        const type = types[Math.floor(Math.random() * types.length)];
-
-        // Random direction
-        const angle = Math.random() * Math.PI * 2;
-        const speed = 80 + Math.random() * 60; // px/s
-
-        this.smallSpirits.push({
-            x,
-            y,
-            vx: Math.cos(angle) * speed,
-            vy: Math.sin(angle) * speed,
-            type,
-            radius: 12,
-            pulsePhase: 0,
-            active: true,
-        });
-
-        this._haptic('medium');
-        try { audioManager.playSpiritSFX?.(); } catch {}
-    }
-
-    private _updateSpirits(dt: number) {
-        for (const spirit of this.smallSpirits) {
-            if (!spirit.active) continue;
-
-            // Move
-            spirit.x += spirit.vx * dt;
-            spirit.y += spirit.vy * dt;
-
-            // Pulse animation
-            spirit.pulsePhase += dt * 8;
-
-            // Bounce off walls (brick area only)
-            const margin = 10;
-            if (spirit.x < margin) { spirit.x = margin; spirit.vx = Math.abs(spirit.vx); }
-            if (spirit.x > this.W - margin) { spirit.x = this.W - margin; spirit.vx = -Math.abs(spirit.vx); }
-            if (spirit.y < margin) { spirit.y = margin; spirit.vy = Math.abs(spirit.vy); }
-            if (spirit.y > this.brickAreaH - margin) { spirit.y = this.brickAreaH - margin; spirit.vy = -Math.abs(spirit.vy); }
-
-            // Bounce off unrevealed bricks (simple)
-            for (const brick of this.bricks) {
-                if (brick.revealed) continue;
-
-                const px = brick.gridX * this.cellW;
-                const py = brick.gridY * this.cellH;
-                const pw = this.cellW;
-                const ph = this.cellH;
-
-                // Simple AABB spirit collision
-                if (spirit.x + spirit.radius > px && spirit.x - spirit.radius < px + pw &&
-                    spirit.y + spirit.radius > py && spirit.y - spirit.radius < py + ph) {
-
-                    // Determine bounce direction
-                    const cx = px + pw / 2;
-                    const cy = py + ph / 2;
-                    if (Math.abs(spirit.x - cx) / pw > Math.abs(spirit.y - cy) / ph) {
-                        spirit.vx *= -1;
-                    } else {
-                        spirit.vy *= -1;
-                    }
-                }
-            }
-
-            // Check ball collision (PRD: Spirit Guard → ball deflect ±20°)
-            for (const ball of this.balls) {
-                if (!ball.active) continue;
-
-                const dx = ball.x - spirit.x;
-                const dy = ball.y - spirit.y;
-                const dist = Math.sqrt(dx * dx + dy * dy);
-
-                if (dist < BALL_RADIUS + spirit.radius) {
-                    // Deflect ball by ±20°
-                    const deflect = (Math.random() - 0.5) * 2 * SPIRIT_DEFLECT_MAX;
-                    const currentAngle = Math.atan2(ball.vy, ball.vx);
-                    const newAngle = currentAngle + deflect;
-                    const speed = Math.hypot(ball.vx, ball.vy);
-                    ball.vx = Math.cos(newAngle) * speed;
-                    ball.vy = Math.sin(newAngle) * speed;
-
-                    // Separate ball from spirit
-                    const overlap = (BALL_RADIUS + spirit.radius) - dist;
-                    if (overlap > 0) {
-                        const norm = dist || 1;
-                        ball.x += (dx / norm) * overlap;
-                        ball.y += (dy / norm) * overlap;
-                    }
-
-                    this._haptic('medium');
-
-                    // PRD: Second hit on spirit → spirit disappears + 2s slow motion
-                    spirit.active = false;
-                    this._applyPowerUp('slow_motion');
-                    try { audioManager.playSpiritSFX?.(); } catch {}
-                    break;
-                }
-            }
-        }
-
-        // Remove inactive spirits
-        this.smallSpirits = this.smallSpirits.filter(s => s.active);
-    }
-
-    // ── INPUT ─────────────────────────────────────────────────
-
-    private _onPointerMove = (e: PointerEvent) => {
+    private resize() {
         const canvas = this.canvasRef.current;
-        if (!canvas) return;
+        if (!canvas || !this.ctx) return;
+
         const rect = canvas.getBoundingClientRect();
-        const scaleX = canvas.width / rect.width;
-        this.targetPaddleX = (e.clientX - rect.left) * scaleX;
-    };
+        this.canvasWidth = Math.round(rect.width);
+        this.canvasHeight = Math.round(rect.height);
+        canvas.width = this.canvasWidth;
+        canvas.height = this.canvasHeight;
 
-    private _onPointerDown = () => {
-        // Launch pending ball
-        for (const ball of this.balls) {
-            if (!ball.active) {
-                ball.active = true;
-                const angle = -Math.PI / 2 + (Math.random() - 0.5) * 0.5;
-                const spd = this._getSpeed();
-                ball.vx = Math.cos(angle) * spd;
-                ball.vy = Math.sin(angle) * spd;
-                this._launchPending = false;
-                this._haptic('light');
-            }
+        console.log(`PinballEngine.resize: canvas=${this.canvasWidth}x${this.canvasHeight}, bricks=${this.bricks.length}`);
+
+        if (this.revealedCanvas) {
+            this.revealedCanvas.width = this.canvasWidth;
+            this.revealedCanvas.height = this.canvasHeight;
         }
 
-        // Collect falling power-ups near paddle
-        for (let i = this.fallingPowerUps.length - 1; i >= 0; i--) {
-            const fp = this.fallingPowerUps[i];
-            const halfPW = this.paddleW / 2;
-            if (
-                fp.x >= this.paddleX - halfPW - 20 &&
-                fp.x <= this.paddleX + halfPW + 20 &&
-                fp.y >= this.paddleY - 40 &&
-                fp.y <= this.paddleY + 20
-            ) {
-                this._applyPowerUp(fp.type);
-                this.fallingPowerUps.splice(i, 1);
-            }
-        }
-    };
+        this.brickW = this.canvasWidth / GRID_WIDTH;
+        this.brickH = this.canvasHeight / GRID_HEIGHT;
 
-    // ── POWER-UPS ─────────────────────────────────────────────
-
-    private _getSpeed(): number {
-        let factor = this._slowMotionActive ? 0.6 : 1;
-        for (const p of this.activePowerUps) {
-            if (p.type === 'slow_motion') factor *= 0.6;
+        for (const brick of this.bricks) {
+            brick.pixelX = brick.gridX * this.brickW;
+            brick.pixelY = brick.gridY * this.brickH;
+            brick.pixelRight = brick.pixelX + this.brickW;
+            brick.pixelBottom = brick.pixelY + this.brickH;
         }
-        return this.baseSpeed * factor;
+
+        // 调试：打印第一个砖块的坐标
+        if (this.bricks.length > 0) {
+            const firstBrick = this.bricks[0];
+            console.log(`PinballEngine: First brick coords - grid(${firstBrick.gridX},${firstBrick.gridY}) pixel(${firstBrick.pixelX.toFixed(1)},${firstBrick.pixelY.toFixed(1)}) size(${this.brickW.toFixed(1)}x${this.brickH.toFixed(1)})`);
+        }
+
+        // 重建空间分区网格（在砖块坐标设置之后）
+        this._brickGridMap.clear();
+        for (let i = 0; i < this.bricks.length; i++) {
+            const b = this.bricks[i];
+            const key = `${Math.floor(b.pixelX / (this.canvasWidth / 4))},${Math.floor(b.pixelY / (this.canvasHeight / 6))}`;
+            this._brickGridMap.set(key, i);
+        }
+
+        this.initPaddle();
     }
 
-    private _applyPowerUp(type: PowerUpType) {
-        const now = performance.now();
-        const exists = this.activePowerUps.some(p => p.type === type);
-        if (exists) return;
+    private initPaddle() {
+        this.paddleY = this.canvasHeight - 40;
+        this.paddleHalfW = (this.canvasWidth * PADDLE_WIDTH_RATIO) / 2;
+        this.paddleX = this.canvasWidth / 2;
+        this.paddleTop = this.paddleY - 12;
+        this.paddleBottom = this.paddleY + 12;
+    }
 
-        switch (type) {
-            case 'wide_paddle':
-                this.paddleW = this.paddleBaseW * 1.5;
-                this.activePowerUps.push({ type, expiresAt: now + POWERUP_DURATION });
-                break;
-            case 'slow_motion':
-                this._slowMotionActive = true;
-                this.activePowerUps.push({ type, expiresAt: now + 5000 });
-                break;
-            case 'multi_ball': {
-                const active = this.balls.filter(b => b.active);
-                if (active.length < MAX_BALLS) {
-                    for (let i = 0; i < Math.min(2, MAX_BALLS - active.length); i++) {
-                        const spd = this._getSpeed();
-                        const ang = Math.random() * Math.PI - Math.PI;
-                        this.balls.push({
-                            x: this.W / 2,
-                            y: this.H / 2,
-                            vx: Math.cos(ang) * spd,
-                            vy: Math.sin(ang) * spd,
-                            active: true,
-                            isFireball: false,
-                            trail: [],
-                        });
+    private initBalls() {
+        this.balls = [];
+        for (let i = 0; i < MAX_BALLS; i++) {
+            this.balls.push(this.createBall());
+        }
+        this.balls[0].active = false;
+        this.launchPending = true;
+    }
+
+    private createBall(): Ball {
+        return {
+            pos: { x: this.paddleX, y: this.paddleY - 20 },
+            velocity: { x: 0, y: 0 },
+            radius: BALL_RADIUS,
+            active: false,
+            isFireball: false,
+            trail: new Float32Array(MAX_TRAIL_LEN * 2),
+            trailHead: 0,
+            trailCount: 0
+        };
+    }
+
+    private prepareBackground() {
+        if (!this.bgImage || !this.bgImage.complete || this.bgImage.naturalWidth === 0) {
+            console.warn('prepareBackground: bgImage not ready, skip');
+            return;
+        }
+
+        if (this.canvasWidth === 0 || this.canvasHeight === 0) {
+            console.warn('prepareBackground: canvas dimensions not set yet, skip');
+            return;
+        }
+
+        // 1. 创建透明背景的轮廓Canvas
+        this.blurredBgCanvas = document.createElement('canvas');
+        const ctx = this.blurredBgCanvas.getContext('2d', { willReadFrequently: true })!;
+        this.blurredBgCanvas.width = this.canvasWidth;
+        this.blurredBgCanvas.height = this.canvasHeight;
+
+        // 2. 临时Canvas处理背景图，做Sobel边缘检测
+        const tempCanvas = document.createElement('canvas');
+        tempCanvas.width = this.canvasWidth;
+        tempCanvas.height = this.canvasHeight;
+        const tempCtx = tempCanvas.getContext('2d')!;
+        
+        const scale = Math.max(this.canvasWidth / this.bgImage.width, this.canvasHeight / this.bgImage.height);
+        const imgW = this.bgImage.width * scale;
+        const imgH = this.bgImage.height * scale;
+        const x = (this.canvasWidth - imgW) / 2;
+        const y = (this.canvasHeight - imgH) / 2;
+        tempCtx.drawImage(this.bgImage, x, y, imgW, imgH);
+        
+        const imageData = tempCtx.getImageData(0, 0, this.canvasWidth, this.canvasHeight);
+        const edges = this.sobelEdgeDetection(imageData);
+
+        // 3. 在透明Canvas上只绘制边缘线条（白色1px，仅轮廓可见）
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        const threshold = 30;
+
+        // 绘制边缘线条
+        for (let row = 1; row < this.canvasHeight - 1; row++) {
+            for (let col = 1; col < this.canvasWidth - 1; col++) {
+                const idx = row * this.canvasWidth + col;
+                if (edges[idx] > threshold) {
+                    ctx.beginPath();
+                    ctx.moveTo(col, row);
+                    ctx.lineTo(col + 1, row + 1);
+                    ctx.stroke();
+                }
+            }
+        }
+
+        console.log('prepareBackground: 轮廓Canvas生成完成，尺寸：', this.canvasWidth, this.canvasHeight);
+    }
+
+    private sobelEdgeDetection(imageData: ImageData): Float32Array {
+        const { width, height, data } = imageData;
+        const grayscale = new Float32Array(width * height);
+        for (let i = 0; i < data.length; i += 4) {
+            grayscale[i / 4] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        }
+
+        const kernelX = [[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]];
+        const kernelY = [[-1, -2, -1], [0, 0, 0], [1, 2, 1]];
+
+        const edges = new Float32Array(width * height);
+
+        for (let row = 1; row < height - 1; row++) {
+            for (let col = 1; col < width - 1; col++) {
+                let gx = 0, gy = 0;
+                for (let ky = -1; ky <= 1; ky++) {
+                    for (let kx = -1; kx <= 1; kx++) {
+                        const idx = (row + ky) * width + (col + kx);
+                        gx += grayscale[idx] * kernelX[ky + 1][kx + 1];
+                        gy += grayscale[idx] * kernelY[ky + 1][kx + 1];
                     }
                 }
-                break;
-            }
-            case 'fireball':
-                for (const ball of this.balls) {
-                    if (ball.active) ball.isFireball = true;
-                }
-                this.activePowerUps.push({ type, expiresAt: now + 5000 });
-                break;
-        }
-    }
-
-    private _tickPowerUps() {
-        const now = performance.now();
-        for (let i = this.activePowerUps.length - 1; i >= 0; i--) {
-            const p = this.activePowerUps[i];
-            if (now >= p.expiresAt) {
-                if (p.type === 'wide_paddle') this.paddleW = this.paddleBaseW;
-                if (p.type === 'slow_motion') this._slowMotionActive = false;
-                if (p.type === 'fireball') {
-                    for (const ball of this.balls) ball.isFireball = false;
-                }
-                this.activePowerUps.splice(i, 1);
+                edges[row * width + col] = Math.sqrt(gx * gx + gy * gy);
             }
         }
+
+        return edges;
     }
 
-    // ── BRICK HIT ─────────────────────────────────────────────
+    private async loadBricks(config: {
+        bgImage: string;
+        levelId: number;
+        includeSpirits?: boolean;
+        includeShields?: boolean;
+    }) {
+        console.log('PinballEngine.loadBricks: Starting, config.includeSpirits=', config.includeSpirits);
 
-    private _hitBrick(brick: BrickDef) {
-        brick.hp--;
-        if (brick.hp > 0) return;
-
-        brick.revealed = true;
-        this._revealedCount++;
-
-        // Update revealed bitmap canvas (incremental)
-        this._updateRevealedBitmap(brick);
-
-        // Special effects per brick type
-        if (brick.type === 'explosive') {
-            // PRD: 8-neighbor explosion
-            this._explodeBrick(brick);
-            this._haptic('heavy');
-            try { audioManager.playExplosionSFX?.(); } catch {}
-        } else if (brick.type === 'bonus') {
-            // Drop random power-up
-            const types: PowerUpType[] = ['wide_paddle', 'multi_ball', 'slow_motion', 'fireball'];
-            const px = brick.gridX * this.cellW + this.cellW / 2;
-            const py = brick.gridY * this.cellH + this.cellH;
-            this.fallingPowerUps.push({
-                type: types[Math.floor(Math.random() * types.length)],
-                x: px,
-                y: py,
-            });
-        } else if (brick.type === 'spirit_guard') {
-            // PRD 1.3: Release SmallSpirit
-            const px = brick.gridX * this.cellW + this.cellW / 2;
-            const py = brick.gridY * this.cellH + this.cellH / 2;
-            this._spawnSmallSpirit(px, py);
-        }
-
-        // Win check
-        if (!this._won && this._revealedCount / this._totalBricks >= this.unlockThreshold) {
-            this._won = true;
-            this._doWin();
-        }
-    }
-
-    private _explodeBrick(brick: BrickDef) {
-        const col = brick.gridX;
-        const row = brick.gridY;
-
-        // 8 neighbors (all adjacent cells)
-        for (const nb of this.bricks) {
-            if (nb.revealed) continue;
-            if (Math.abs(nb.gridX - col) <= 1 && Math.abs(nb.gridY - row) <= 1 && nb !== brick) {
-                nb.revealed = true;
-                this._revealedCount++;
-                this._updateRevealedBitmap(nb);
-            }
-        }
-    }
-
-    private _updateRevealedBitmap(brick: BrickDef) {
-        if (!this.revealedCtx) return;
-
-        const px = brick.gridX * this.cellW;
-        const py = brick.gridY * this.cellH;
-        const pw = this.cellW;
-        const ph = this.cellH;
-
-        // Draw on revealed bitmap (for efficient re-render)
-        this.revealedCtx.fillStyle = '#fff'; // mark as revealed
-        this.revealedCtx.fillRect(px, py, pw, ph);
-    }
-
-    private _doWin() {
-        if (this.isWon) return;
-        this.isWon = true;
-        // Reveal all bricks
-        for (const b of this.bricks) b.revealed = true;
-        this._revealedCount = this._totalBricks;
-        this.stop();
-        try { audioManager.playVictorySFX(); } catch {}
-        setTimeout(() => { if (this.onWon) this.onWon(); }, 800);
-    }
-
-    private _doLose() {
-        if (this.isLost) return;
-        this.isLost = true;
-        this.stop();
-        try { audioManager.triggerHaptic(); } catch {}
-        if (this.onLost) this.onLost();
-    }
-
-    // ── HAPTIC ───────────────────────────────────────────────
-
-    private _haptic(type: 'light' | 'medium' | 'heavy') {
-        const now = performance.now();
-        if (now - this._lastHapticT < HAPTIC_MIN_INTERVAL) return;
-        this._lastHapticT = now;
         try {
-            if (type === 'light') audioManager.triggerLightHaptic?.();
-            else audioManager.triggerHaptic?.();
-        } catch {}
+            console.log('PinballEngine: Loading bricks from image:', config.bgImage);
+            this.bricks = await BrickLayout.generateFromImage(config.bgImage, {
+                gridWidth: GRID_WIDTH,
+                gridHeight: GRID_HEIGHT,
+                levelId: config.levelId,
+                includeSpirits: config.includeSpirits ?? false,
+                includeShields: config.includeShields ?? false
+            });
+            console.log('PinballEngine: Bricks loaded from image:', this.bricks.length);
+        } catch (e) {
+            console.warn('PinballEngine: Failed to load bricks from image, using test layout', e);
+            this.bricks = BrickLayout.generateTestLayout({
+                gridWidth: GRID_WIDTH,
+                gridHeight: GRID_HEIGHT,
+                levelId: config.levelId,
+                includeSpirits: config.includeSpirits ?? false,
+                includeShields: config.includeShields ?? false
+            });
+            console.log('PinballEngine: Bricks loaded from test layout:', this.bricks.length);
+        }
+
+        console.log('PinballEngine.loadBricks: Final bricks count:', this.bricks.length);
+
+        this.totalBricks = this.bricks.length;
+        this.revealedCount = 0;
+
+        // 延迟初始化 _brickGridMap，直到 resize() 设置了 canvasWidth/Height
+        this._brickGridMap.clear();
     }
 
-    // ── GAME LOOP ─────────────────────────────────────────────
+    private start() { if (!this.isRunning) { this.isRunning = true; this.loop(); } }
+    private stop() {
+        this.isRunning = false;
+        cancelAnimationFrame(this.animationId);
+        clearTimeout(this._imageLoadTimeout);
+    }
 
-    private _loop(t: number) {
+    private loop(timestamp = 0) {
         if (!this.isRunning) return;
-        const dt = Math.min((t - this.lastT) / 1000, 0.05);
-        this.lastT = t;
-        this._update(dt);
-        this._render();
-        this.animId = requestAnimationFrame(this._boundLoop);
+        const dt = (timestamp - this.lastFrameTime) / 1000;
+        this.lastFrameTime = timestamp;
+        this.update(dt);
+        this.render();
+        this.animationId = requestAnimationFrame(this.loop.bind(this));
     }
 
-    private _update(dt: number) {
-        if (this.isWon || this.isLost) return;
-
-        this.timeElapsed += dt;
-
-        // Paddle movement
-        if (this.targetPaddleX !== null) {
-            const half = this.paddleW / 2;
-            this.paddleX = Math.max(half, Math.min(this.W - half, this.targetPaddleX));
+    private update(dt: number) {
+        if (this.isWon) {
+            if (this.winAnimProgress < 1) {
+                this.winAnimProgress = Math.min(1, this.winAnimProgress + dt * 0.33);
+            }
+            if (this.winAnimProgress >= 0.5 && !this.showTapHint) {
+                this.showTapHint = true;
+            }
+            return;
         }
 
-        // Balls
-        for (const ball of this.balls) {
-            if (!ball.active) {
-                // Sit on paddle
-                ball.x = this.paddleX;
-                ball.y = this.paddleY - BALL_RADIUS - PADDLE_HEIGHT / 2;
-                continue;
-            }
+        this.levelTimeElapsed += dt;
 
-            // Trail
-            ball.trail.push(ball.x, ball.y);
-            if (ball.trail.length > TRAIL_LEN * 2) ball.trail.splice(0, 2);
+        const now = performance.now();
 
-            // Move
-            const spd = Math.hypot(ball.vx, ball.vy);
-            if (spd > 0) {
-                const target = this._getSpeed();
-                const scale = target / spd;
-                ball.vx *= scale;
-                ball.vy *= scale;
-            }
-            ball.x += ball.vx * dt;
-            ball.y += ball.vy * dt;
-
-            // Wall bounces
-            if (ball.x - BALL_RADIUS <= 0) {
-                ball.x = BALL_RADIUS;
-                ball.vx = Math.abs(ball.vx);
-                this._haptic('light');
-            }
-            if (ball.x + BALL_RADIUS >= this.W) {
-                ball.x = this.W - BALL_RADIUS;
-                ball.vx = -Math.abs(ball.vx);
-                this._haptic('light');
-            }
-            if (ball.y - BALL_RADIUS <= 0) {
-                ball.y = BALL_RADIUS;
-                ball.vy = Math.abs(ball.vy);
-                this._haptic('light');
-            }
-
-            // Bottom: lose ball
-            if (ball.y - BALL_RADIUS > this.H) {
-                ball.active = false;
-                ball.trail = [];
-            }
+        if (this.paddleFlashTime > 0) {
+            this.paddleFlashTime = Math.max(0, this.paddleFlashTime - dt);
         }
 
-        // Paddle collision
-        this._checkPaddleCollision();
+        let speedMultiplier = 1;
+        if (now < this.speedUpExpiresAt) speedMultiplier *= 1.35;
+        if (now < this.slowMoExpiresAt) speedMultiplier *= 0.6;
 
-        // Brick collision
-        this._checkBrickCollisions();
+        let currentPaddleHalfW = this.paddleHalfW;
+        if (now < this.widePaddleExpiresAt) currentPaddleHalfW *= 1.5;
+        if (now < this.shortPaddleExpiresAt) currentPaddleHalfW *= 0.65;
 
-        // Spirit update (PRD 1.3)
-        this._updateSpirits(dt);
-
-        // Power-up tick
-        this._tickPowerUps();
-
-        // Falling power-ups tick
-        for (const fp of this.fallingPowerUps) {
-            fp.y += 160 * dt;
-        }
-        // Remove fallen past screen
-        for (let i = this.fallingPowerUps.length - 1; i >= 0; i--) {
-            if (this.fallingPowerUps[i].y > this.H + 30) this.fallingPowerUps.splice(i, 1);
-        }
-        // Check paddle pick-up
-        const halfPW = this.paddleW / 2;
-        for (let i = this.fallingPowerUps.length - 1; i >= 0; i--) {
-            const fp = this.fallingPowerUps[i];
-            const pyTop = this.paddleY - PADDLE_HEIGHT / 2;
-            const pyBot = this.paddleY + PADDLE_HEIGHT / 2;
-            if (fp.y + 12 >= pyTop && fp.y - 12 <= pyBot &&
-                fp.x >= this.paddleX - halfPW && fp.x <= this.paddleX + halfPW) {
-                this._applyPowerUp(fp.type);
-                this.fallingPowerUps.splice(i, 1);
-            }
-        }
-
-        // Ball loss check (only after balls have been launched)
-        if (!this._launchPending) {
-            const anyActive = this.balls.some(b => b.active);
-            if (!anyActive) {
-                this.balls = [];
-                this.ballsRemaining--;
-                if (this.ballsRemaining <= 0) {
-                    this._doLose();
-                } else {
-                    // Respawn ball on paddle
-                    this.activePowerUps = [];
-                    this.paddleW = this.paddleBaseW;
-                    this._slowMotionActive = false;
-                    this._launchPending = true;
-                    this._spawnBall(false);
-                }
-            }
-        }
-    }
-
-    private _checkPaddleCollision() {
-        const half = this.paddleW / 2;
-        const pTop = this.paddleY - PADDLE_HEIGHT / 2;
-        const pBot = this.paddleY + PADDLE_HEIGHT / 2;
-
-        for (const ball of this.balls) {
-            if (!ball.active || ball.vy <= 0) continue;
-
-            if (ball.x + BALL_RADIUS >= this.paddleX - half &&
-                ball.x - BALL_RADIUS <= this.paddleX + half &&
-                ball.y + BALL_RADIUS >= pTop &&
-                ball.y - BALL_RADIUS <= pBot) {
-
-                ball.y = pTop - BALL_RADIUS;
-                const offset = (ball.x - this.paddleX) / half; // -1..1
-                const angle = -Math.PI / 2 + offset * (Math.PI / 5);
-                const spd = this._getSpeed();
-                ball.vx = Math.cos(angle) * spd;
-                ball.vy = Math.sin(angle) * spd;
-                this._haptic('light');
-            }
-        }
-    }
-
-    private _checkBrickCollisions() {
+        // 更新弹球
         for (const ball of this.balls) {
             if (!ball.active) continue;
 
-            for (const brick of this.bricks) {
-                if (brick.revealed) continue;
+            ball.pos.x += ball.velocity.x * speedMultiplier * dt;
+            ball.pos.y += ball.velocity.y * speedMultiplier * dt;
 
-                const px = brick.gridX * this.cellW;
-                const py = brick.gridY * this.cellH;
-                const pw = this.cellW;
-                const ph = this.cellH;
+            const trailIdx = ball.trailHead * 2;
+            ball.trail[trailIdx] = ball.pos.x;
+            ball.trail[trailIdx + 1] = ball.pos.y;
+            ball.trailHead = (ball.trailHead + 1) % MAX_TRAIL_LEN;
+            ball.trailCount = Math.min(MAX_TRAIL_LEN, ball.trailCount + 1);
 
-                // Closest point on brick to ball center
-                const cx = Math.max(px, Math.min(ball.x, px + pw));
-                const cy = Math.max(py, Math.min(ball.y, py + ph));
-                const dx = ball.x - cx;
-                const dy = ball.y - cy;
+            if (ball.pos.x - ball.radius < 0) {
+                ball.pos.x = ball.radius;
+                ball.velocity.x *= -1;
+            }
+            if (ball.pos.x + ball.radius > this.canvasWidth) {
+                ball.pos.x = this.canvasWidth - ball.radius;
+                ball.velocity.x *= -1;
+            }
+            if (ball.pos.y - ball.radius < 0) {
+                ball.pos.y = ball.radius;
+                ball.velocity.y *= -1;
+            }
 
-                if (dx * dx + dy * dy < BALL_RADIUS * BALL_RADIUS) {
-                    this._hitBrick(brick);
+            if (ball.pos.y + ball.radius > this.canvasHeight) {
+                ball.active = false;
+                this.launchPending = true;
+                this.onBallLost();
+                continue;
+            }
 
-                    if (!ball.isFireball) {
-                        // Reflect direction
-                        if (Math.abs(dx) >= Math.abs(dy)) {
-                            ball.vx *= -1;
-                        } else {
-                            ball.vy *= -1;
-                        }
-                        // Separate ball from brick
-                        const overlap = BALL_RADIUS - Math.hypot(dx, dy);
-                        if (overlap > 0) {
-                            const norm = Math.hypot(dx, dy) || 1;
-                            ball.x += (dx / norm) * overlap;
-                            ball.y += (dy / norm) * overlap;
-                        }
+            if (this.checkPaddleCollision(ball, currentPaddleHalfW)) {
+                this.paddleFlashTime = 0.1;
+            }
+
+            // 更新fireball状态
+            ball.isFireball = now < this.fireballExpiresAt;
+
+            this.checkBrickCollisions(ball);
+        }
+
+        // 更新精灵
+        for (const spirit of this.spirits) {
+            if (!spirit.active) continue;
+
+            spirit.pos.x += spirit.velocity.x * dt;
+            spirit.pos.y += spirit.velocity.y * dt;
+            spirit.pulsePhase += dt * 4;
+
+            if (spirit.pos.x < 20 || spirit.pos.x > this.canvasWidth - 20) {
+                spirit.velocity.x *= -1;
+            }
+            if (spirit.pos.y < 20 || spirit.pos.y > this.canvasHeight * 0.7) {
+                spirit.velocity.y *= -1;
+            }
+
+            for (const ball of this.balls) {
+                if (!ball.active) continue;
+                const dx = ball.pos.x - spirit.pos.x;
+                const dy = ball.pos.y - spirit.pos.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist < ball.radius + spirit.radius) {
+                    const angle = Math.atan2(spirit.velocity.y, spirit.velocity.x);
+                    const speed = Math.hypot(ball.velocity.x, ball.velocity.y);
+                    const deflection = (Math.random() - 0.5) * 0.7;
+                    ball.velocity.x = Math.cos(angle + deflection) * speed;
+                    ball.velocity.y = Math.sin(angle + deflection) * speed;
+                    spirit.active = false;
+                    this.slowMoExpiresAt = now + SLOW_MO_DURATION;
+                }
+            }
+        }
+
+        // 更新掉落道具
+        this.updateFallingPowerUps(dt);
+
+        // 横板拾取道具检测
+        this.checkPaddlePickup(currentPaddleHalfW);
+
+        this.checkWinCondition();
+    }
+
+    private updateFallingPowerUps(dt: number) {
+        const now = performance.now();
+
+        for (const powerUp of this.fallingPowerUps) {
+            if (!powerUp.active) continue;
+
+            // 下落
+            powerUp.y += powerUp.velocityY * dt;
+
+            // 检查过期
+            if (now >= powerUp.expiresAt) {
+                powerUp.active = false;
+                continue;
+            }
+
+            // 检查是否落出屏幕
+            if (powerUp.y > this.canvasHeight + 20) {
+                powerUp.active = false;
+            }
+        }
+
+        // 清理过期道具
+        this.fallingPowerUps = this.fallingPowerUps.filter(p => p.active);
+    }
+
+    private checkPaddlePickup(paddleHalfW: number) {
+        const now = performance.now();
+
+        for (const powerUp of this.fallingPowerUps) {
+            if (!powerUp.active) continue;
+
+            const paddleLeft = this.paddleX - paddleHalfW;
+            const paddleRight = this.paddleX + paddleHalfW;
+
+            // 检测横板拾取
+            if (powerUp.x >= paddleLeft &&
+                powerUp.x <= paddleRight &&
+                powerUp.y >= this.paddleTop &&
+                powerUp.y <= this.paddleBottom) {
+
+                // 拾取成功，激活道具效果
+                powerUp.active = false;
+                console.log('checkPaddlePickup: 拾取道具', powerUp.type, 'x:', powerUp.x.toFixed(1), 'y:', powerUp.y.toFixed(1));
+                this.activatePowerUp(powerUp.type);
+            }
+        }
+    }
+
+    private checkPaddleCollision(ball: Ball, paddleHalfW: number): boolean {
+        const paddleLeft = this.paddleX - paddleHalfW;
+        const paddleRight = this.paddleX + paddleHalfW;
+
+        if (ball.pos.y + ball.radius >= this.paddleTop &&
+            ball.pos.y - ball.radius <= this.paddleBottom &&
+            ball.pos.x >= paddleLeft &&
+            ball.pos.x <= paddleRight &&
+            ball.velocity.y > 0) {
+
+            ball.pos.y = this.paddleTop - ball.radius;
+
+            const hitPos = (ball.pos.x - this.paddleX) / paddleHalfW;
+            const angle = -Math.PI / 2 + hitPos * (Math.PI / 3);
+            const speed = Math.hypot(ball.velocity.x, ball.velocity.y);
+
+            ball.velocity.x = Math.cos(angle) * speed;
+            ball.velocity.y = Math.sin(angle) * speed;
+
+            return true;
+        }
+        return false;
+    }
+
+    private checkBrickCollisions(ball: Ball) {
+        this._candidateBuffer.length = 0;
+        const gridX = Math.floor(ball.pos.x / (this.canvasWidth / 4));
+        const gridY = Math.floor(ball.pos.y / (this.canvasHeight / 6));
+
+        for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+                const key = `${gridX + dx},${gridY + dy}`;
+                const idx = this._brickGridMap.get(key);
+                if (idx !== undefined) {
+                    this._candidateBuffer.push(idx);
+                }
+            }
+        }
+
+        for (const idx of this._candidateBuffer) {
+            const brick = this.bricks[idx];
+            if (brick.revealed) continue;
+
+            if (ball.pos.x + ball.radius > brick.pixelX &&
+                ball.pos.x - ball.radius < brick.pixelRight &&
+                ball.pos.y + ball.radius > brick.pixelY &&
+                ball.pos.y - ball.radius < brick.pixelBottom) {
+
+                const overlapLeft = (ball.pos.x + ball.radius) - brick.pixelX;
+                const overlapRight = brick.pixelRight - (ball.pos.x - ball.radius);
+                const overlapTop = (ball.pos.y + ball.radius) - brick.pixelY;
+                const overlapBottom = brick.pixelBottom - (ball.pos.y - ball.radius);
+
+                const minOverlapX = Math.min(overlapLeft, overlapRight);
+                const minOverlapY = Math.min(overlapTop, overlapBottom);
+
+                if (!ball.isFireball) {
+                    if (minOverlapX < minOverlapY) {
+                        ball.velocity.x *= -1;
+                        ball.pos.x += overlapLeft < overlapRight ? -minOverlapX : minOverlapX;
+                    } else {
+                        ball.velocity.y *= -1;
+                        ball.pos.y += overlapTop < overlapBottom ? -minOverlapY : minOverlapY;
                     }
+                }
 
-                    this._haptic('medium');
-                    break; // one brick per ball per frame
+                this.hitBrick(brick, idx);
+                break;
+            }
+        }
+    }
+
+    private hitBrick(brick: Brick, idx: number) {
+        if (brick.type === 'shield') return;
+
+        brick.hp--;
+
+        if (brick.hp <= 0) {
+            brick.revealed = true;
+            this.revealedCount++;
+
+            // Bonus砖块：掉落道具
+            if (brick.type === 'bonus' && brick.powerUpType) {
+                this.spawnFallingPowerUp(brick.powerUpType, brick.pixelX + (brick.pixelRight - brick.pixelX) / 2, brick.pixelY);
+            }
+
+            // 精灵守护者
+            if (brick.type === 'spirit_guard' && brick.spiritType) {
+                this.spawnSpirit(brick.spiritType);
+            }
+
+            // Explosive爆炸
+            if (brick.type === 'explosive') {
+                this.explodeAdjacentBricks(brick);
+            }
+
+            this.updateRevealedArea(brick);
+        }
+    }
+
+    // 生成掉落道具
+    private spawnFallingPowerUp(type: PowerUpType, x: number, y: number) {
+        const now = performance.now();
+
+        // 限制同时存在的掉落道具数量
+        const activeCount = this.fallingPowerUps.filter(p => p.active).length;
+        if (activeCount >= MAX_FALLING_POWERUPS) return;
+
+        const powerUp: FallingPowerUp = {
+            type,
+            x,
+            y,
+            velocityY: FALLING_POWERUP_SPEED,
+            createdAt: now,
+            expiresAt: now + FALLING_POWERUP_LIFETIME,
+            active: true
+        };
+
+        this.fallingPowerUps.push(powerUp);
+        console.log('spawnFallingPowerUp: 生成道具', type, 'x:', x.toFixed(1), 'y:', y.toFixed(1), '总数:', this.fallingPowerUps.length);
+    }
+
+    // 激活道具效果（拾取后调用）
+    private activatePowerUp(type: PowerUpType) {
+        const now = performance.now();
+
+        switch (type) {
+            case 'multi_ball':
+                this.spawnExtraBalls(2);
+                break;
+            case 'wide_paddle':
+                // 叠加效果：延长或设置过期时间
+                this.widePaddleExpiresAt = now + POWERUP_DURATION;
+                break;
+            case 'slow_motion':
+                // 叠加效果
+                this.slowMoExpiresAt = now + SLOW_MO_DURATION;
+                break;
+            case 'fireball':
+                // 叠加效果
+                this.fireballExpiresAt = now + FIREBALL_DURATION;
+                for (const ball of this.balls) {
+                    if (ball.active) ball.isFireball = true;
+                }
+                break;
+            case 'laser':
+                this.fireLaserBeam();
+                break;
+            case 'short_paddle':
+                this.shortPaddleExpiresAt = now + POWERUP_DURATION;
+                break;
+            case 'speed_up':
+                this.speedUpExpiresAt = now + POWERUP_DURATION;
+                break;
+        }
+    }
+
+    private spawnExtraBalls(count: number) {
+        let spawned = 0;
+        for (const ball of this.balls) {
+            if (!ball.active && spawned < count) {
+                ball.active = true;
+                ball.pos = { x: this.paddleX, y: this.paddleY - 20 };
+                const angle = (Math.random() - 0.5) * Math.PI * 0.6 - Math.PI / 2;
+                ball.velocity = {
+                    x: Math.cos(angle) * BALL_SPEED,
+                    y: Math.sin(angle) * BALL_SPEED
+                };
+                ball.trailCount = 0;
+                ball.trailHead = 0;
+                spawned++;
+            }
+        }
+    }
+
+    private spawnSpirit(type: SpiritType) {
+        const spirit: SmallSpirit = {
+            pos: { x: this.canvasWidth / 2, y: this.canvasHeight / 3 },
+            velocity: {
+                x: (Math.random() - 0.5) * 200,
+                y: (Math.random() - 0.5) * 200
+            },
+            type,
+            radius: 15,
+            pulsePhase: 0,
+            active: true
+        };
+        this.spirits.push(spirit);
+    }
+
+    private explodeAdjacentBricks(sourceBrick: Brick) {
+        const gridX = sourceBrick.gridX;
+        const gridY = sourceBrick.gridY;
+
+        for (let i = 0; i < this.bricks.length; i++) {
+            const brick = this.bricks[i];
+            if (brick.revealed || brick.type === 'shield') continue;
+
+            const dx = Math.abs(brick.gridX - gridX);
+            const dy = Math.abs(brick.gridY - gridY);
+
+            if (dx <= 1 && dy <= 1 && !(dx === 0 && dy === 0)) {
+                brick.revealed = true;
+                this.revealedCount++;
+                this.updateRevealedArea(brick);
+            }
+        }
+    }
+
+    private updateRevealedArea(brick: Brick) {
+        if (!this.revealedCtx || !this.revealedCanvas) return;
+        this.revealedCtx.fillStyle = 'rgba(0,0,0,0)';
+        this.revealedCtx.fillRect(brick.pixelX, brick.pixelY, this.brickW, this.brickH);
+    }
+
+    private fireLaserBeam() {
+        const laserX = this.paddleX;
+
+        for (const brick of this.bricks) {
+            if (brick.revealed || brick.type === 'shield') continue;
+
+            if (brick.pixelX < laserX && laserX < brick.pixelRight) {
+                brick.revealed = true;
+                this.revealedCount++;
+                this.updateRevealedArea(brick);
+            }
+        }
+    }
+
+    private onBallLost() {
+        this.lives--;
+        if (this.lives <= 0) {
+            this.stop();
+            this.onLivesZero?.();
+        } else {
+            for (const ball of this.balls) {
+                if (!ball.active) {
+                    ball.pos = { x: this.paddleX, y: this.paddleY - 20 };
+                    ball.velocity = { x: 0, y: 0 };
+                    ball.trailCount = 0;
+                    ball.trailHead = 0;
+                    ball.active = false;
+                    this.launchPending = true;
+                    break;
                 }
             }
         }
     }
 
-    // ── RENDERING ─────────────────────────────────────────────
-
-    private _render() {
-        const canvas = this.canvasRef.current;
-        const ctx = this.ctx;
-        if (!canvas || !ctx) return;
-
-        const W = this.W, H = this.H;
-
-        // Clear
-        ctx.clearRect(0, 0, W, H);
-
-        // 1. Background (blurred dark overlay)
-        if (this.blurBg) {
-            ctx.drawImage(this.blurBg, 0, 0);
-        } else {
-            ctx.fillStyle = '#0f172a';
-            ctx.fillRect(0, 0, W, H);
+    private checkWinCondition() {
+        const percent = this.revealedCount / this.totalBricks;
+        if (percent >= this.unlockThreshold) {
+            this.triggerWin();
         }
+    }
 
-        // 2. Draw revealed background (from revealed bitmap)
-        if (this.revealedCanvas && this.bgImage && this.bgImage.complete && this.bgImage.naturalWidth > 0) {
-            // Clip to revealed cells only
-            const scale = Math.min(W / this.bgImage.naturalWidth, H / this.bgImage.naturalHeight);
-            const iw = this.bgImage.naturalWidth * scale;
-            const ih = this.bgImage.naturalHeight * scale;
-            const ox = (W - iw) / 2;
-            const oy = (H - ih) / 2;
+    private triggerWin() {
+        this.isWon = true;
+        this.winAnimProgress = 0;
 
-            ctx.save();
-            ctx.beginPath();
-            for (const b of this.bricks) {
-                if (b.revealed) {
-                    const px = b.gridX * this.cellW;
-                    const py = b.gridY * this.cellH;
-                    ctx.rect(px, py, this.cellW, this.cellH);
-                }
+        for (const brick of this.bricks) {
+            if (!brick.revealed) {
+                brick.revealed = true;
+                this.revealedCount++;
             }
-            ctx.clip();
-            ctx.drawImage(this.bgImage, ox, oy, iw, ih);
+        }
+    }
+
+    private render() {
+        if (!this.ctx || !this.canvasRef.current) return;
+
+        const ctx = this.ctx;
+        const { width, height } = this.canvasRef.current;
+
+        ctx.clearRect(0, 0, width, height);
+
+        // 1. 底层：绘制完整背景图（letter-box，保持比例）
+        if (this.bgImage && this.bgImage.complete && this.bgImage.naturalWidth > 0) {
+            const scale = Math.max(width / this.bgImage.width, height / this.bgImage.height);
+            const imgW = this.bgImage.width * scale;
+            const imgH = this.bgImage.height * scale;
+            const x = (width - imgW) / 2;
+            const y = (height - imgH) / 2;
+            ctx.drawImage(this.bgImage, x, y, imgW, imgH);
+        } else {
+            ctx.save();
+            ctx.fillStyle = '#1a1a2e';
+            ctx.fillRect(0, 0, width, height);
             ctx.restore();
         }
 
-        // 3. Bricks (semi-transparent white per PRD)
-        this._renderBricks(ctx);
+        // 2. 中层：绘制Sobel轮廓（在砖块之下，显示人物轮廓）
+        if (this.blurredBgCanvas) {
+            ctx.drawImage(this.blurredBgCanvas, 0, 0, width, height);
+        }
 
-        // 4. Small Spirits (PRD 1.3)
-        this._renderSpirits(ctx);
+        // 绘制已揭示区域（显示完整背景图）
+        // 使用clipRect只绘制已揭示的砖块区域
+        for (const brick of this.bricks) {
+            if (brick.revealed) {
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(brick.pixelX, brick.pixelY, this.brickW, this.brickH);
+                ctx.clip();
+                // 重新绘制背景图（与步骤1相同的绘制方式）
+                if (this.bgImage && this.bgImage.complete) {
+                    const scale = Math.max(width / this.bgImage.width, height / this.bgImage.height);
+                    const imgW = this.bgImage.width * scale;
+                    const imgH = this.bgImage.height * scale;
+                    const imgX = (width - imgW) / 2;
+                    const imgY = (height - imgH) / 2;
+                    ctx.drawImage(this.bgImage, imgX, imgY, imgW, imgH);
+                }
+                ctx.restore();
+            }
+        }
 
-        // 5. Falling power-ups
-        this._renderFallingPowerUps(ctx);
+        // 3. 顶层：绘制半透明砖块（保留轮廓可见性）
+        this.drawBricks(ctx);
 
-        // 6. Paddle
-        this._renderPaddle(ctx);
+        // 胜利动画
+        if (this.isWon) {
+            if (!this.wowPlayed) {
+                this.wowPlayed = true;
+            }
 
-        // 7. Balls
-        this._renderBalls(ctx);
+            if (this.showTapHint) {
+                ctx.save();
+                ctx.fillStyle = '#ffffff';
+                ctx.font = 'bold 24px -apple-system, BlinkMacSystemFont, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
+                ctx.shadowBlur = 10;
+                ctx.fillText('TAP TO CONTINUE', width / 2, height - 100);
+                ctx.restore();
+            }
+            return;
+        }
 
-        // 8. HUD overlay (progress, balls remaining)
-        this._renderHUD(ctx);
+        // 绘制其他元素
+        this.drawFallingPowerUps(ctx);
+        this.drawSpirits(ctx);
+        this.drawBalls(ctx);
+        this.drawPaddle(ctx);
+
+        // 调试信息
+        this.drawDebugInfo(ctx, width, height);
     }
 
-    private _renderBricks(ctx: CanvasRenderingContext2D) {
-        for (const b of this.bricks) {
-            if (b.revealed) continue;
+    // 调试信息绘制函数
+    private drawDebugInfo(ctx: CanvasRenderingContext2D, width: number, height: number) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+        ctx.fillRect(width - 170, 10, 160, 80);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '12px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(`Bricks: ${this.bricks.length}`, width - 160, 30);
+        ctx.fillText(`Revealed: ${this.revealedCount}/${this.totalBricks}`, width - 160, 46);
+        ctx.fillText(`Canvas: ${this.canvasWidth}x${this.canvasHeight}`, width - 160, 62);
+        ctx.fillText(`Running: ${this.isRunning}`, width - 160, 78);
+        ctx.restore();
+    }
 
-            const px = b.gridX * this.cellW;
-            const py = b.gridY * this.cellH;
-            const pw = this.cellW;
-            const ph = this.cellH;
+    private drawBricks(ctx: CanvasRenderingContext2D) {
+        // 调试：记录砖块渲染
+        if (this.bricks.length === 0) {
+            console.warn('PinballEngine: drawBricks called but no bricks!');
+            // 绘制一个大红色矩形表示没有砖块
+            ctx.save();
+            ctx.fillStyle = '#ff0000';
+            ctx.fillRect(100, 100, 200, 200);
+            ctx.restore();
+            return;
+        }
 
-            // PRD: Semi-transparent white brick with background texture
-            // Use semi-transparent white overlay (brick area is already dark)
-            ctx.fillStyle = 'rgba(255,255,255,0.85)'; // 85% opaque white
-            ctx.fillRect(px + 1, py + 1, pw - 2, ph - 2);
+        const now = performance.now();
 
-            // Type-specific visual indicators (subtle borders)
-            switch (b.type) {
-                case 'tough':
-                    // Blue border for tough bricks
-                    ctx.strokeStyle = 'rgba(96,165,250,0.8)';
-                    ctx.lineWidth = 2;
-                    ctx.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
-                    // HP bar
-                    if (b.hp > 1) {
-                        const barW = (pw - 6) * (b.hp / (this.levelId >= 16 ? 3 : 2));
-                        ctx.fillStyle = 'rgba(96,165,250,0.9)';
-                        ctx.fillRect(px + 3, py + ph - 5, barW, 3);
-                    }
-                    break;
+        for (const brick of this.bricks) {
+            if (brick.revealed) continue;
 
-                case 'spirit_guard':
-                    // Orange glow + diamond icon
-                    ctx.strokeStyle = 'rgba(251,146,60,0.9)';
-                    ctx.lineWidth = 2;
-                    ctx.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
-                    // Diamond icon
-                    ctx.fillStyle = 'rgba(251,146,60,0.9)';
-                    const cx = px + pw / 2, cy = py + ph / 2, s = Math.min(pw, ph) * 0.25;
-                    ctx.beginPath();
-                    ctx.moveTo(cx, cy - s);
-                    ctx.lineTo(cx + s, cy);
-                    ctx.lineTo(cx, cy + s);
-                    ctx.lineTo(cx - s, cy);
-                    ctx.closePath();
-                    ctx.fill();
-                    break;
+            const { pixelX, pixelY, pixelRight, pixelBottom, type, hp, maxHp, powerUpType } = brick;
+            const w = pixelRight - pixelX;
+            const h = pixelBottom - pixelY;
 
-                case 'explosive':
-                    // Red border + X icon
-                    ctx.strokeStyle = 'rgba(239,68,68,0.8)';
-                    ctx.lineWidth = 2;
-                    ctx.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
-                    // X icon
-                    ctx.strokeStyle = 'rgba(252,165,165,0.9)';
-                    ctx.lineWidth = 1.5;
-                    const ex = px + pw / 2, ey = py + ph / 2, es = Math.min(pw, ph) * 0.2;
-                    ctx.beginPath();
-                    ctx.moveTo(ex - es, ey - es); ctx.lineTo(ex + es, ey + es);
-                    ctx.moveTo(ex + es, ey - es); ctx.lineTo(ex - es, ey + es);
-                    ctx.stroke();
-                    break;
+            // 跳过无效尺寸的砖块
+            if (w <= 0 || h <= 0) continue;
 
-                case 'bonus':
-                    // Gold border + star
-                    ctx.strokeStyle = 'rgba(252,211,77,0.9)';
-                    ctx.lineWidth = 2;
-                    ctx.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
-                    // Gold circle
-                    ctx.fillStyle = 'rgba(252,211,77,0.9)';
-                    ctx.beginPath();
-                    ctx.arc(px + pw / 2, py + ph / 2, Math.min(pw, ph) * 0.2, 0, 6.2832);
-                    ctx.fill();
-                    break;
+            const colors = BRICK_COLORS[type];
 
-                case 'shield':
-                    // Silver metallic border (shield is permanent)
-                    ctx.fillStyle = 'rgba(156,163,175,0.6)';
-                    ctx.fillRect(px + 1, py + 1, pw - 2, ph - 2);
-                    ctx.strokeStyle = 'rgba(229,231,235,0.9)';
-                    ctx.lineWidth = 2;
-                    ctx.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
-                    break;
+            // 砖块半透明填充（让背景轮廓透过来）
+            ctx.save();
+            ctx.globalAlpha = 0.85;  // 85%不透明，15%透明
 
-                default:
-                    // Standard: just semi-transparent white
-                    // No special indicator needed
-                    break;
+            // 1. 3D渐变填充（顶部亮，底部暗，模拟立体感）
+            const gradient = ctx.createLinearGradient(pixelX, pixelY, pixelX, pixelBottom);
+            gradient.addColorStop(0, '#2a2a2a'); // 顶部稍亮
+            gradient.addColorStop(1, colors.fill); // 底部用原暗色
+            ctx.fillStyle = gradient;
+            ctx.fillRect(pixelX, pixelY, w, h);
+
+            // 2. 顶部高光（1px亮线，增强立体感）
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(pixelX, pixelY);
+            ctx.lineTo(pixelX + w, pixelY);
+            ctx.stroke();
+
+            // 3. 边框
+            ctx.strokeStyle = colors.stroke;
+            ctx.lineWidth = 1;
+            ctx.strokeRect(pixelX + 0.5, pixelY + 0.5, w - 1, h - 1);
+
+            ctx.restore();
+
+            // Tough砖块显示耐久
+            if (type === 'tough' && hp < maxHp) {
+                ctx.fillStyle = '#ffffff';
+                ctx.font = 'bold 10px -apple-system, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(`${hp}`, pixelX + w / 2, pixelY + h / 2);
+            }
+
+            // 道具图案显示在砖块上
+            if (powerUpType) {
+                this.drawPowerUpIcon(ctx, powerUpType, pixelX + w / 2, pixelY + h / 2);
+            }
+
+            // 精灵守护者图标
+            if (type === 'spirit_guard') {
+                this.drawSpiritGuardIcon(ctx, brick.spiritType!, pixelX + w / 2, pixelY + h / 2);
+            }
+
+            // Explosive裂纹
+            if (type === 'explosive') {
+                ctx.strokeStyle = '#c0392b';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(pixelX + w * 0.3, pixelY + h * 0.2);
+                ctx.lineTo(pixelX + w * 0.5, pixelY + h * 0.5);
+                ctx.lineTo(pixelX + w * 0.7, pixelY + h * 0.3);
+                ctx.moveTo(pixelX + w * 0.5, pixelY + h * 0.5);
+                ctx.lineTo(pixelX + w * 0.4, pixelY + h * 0.8);
+                ctx.stroke();
+            }
+
+            // Shield金属质感
+            if (type === 'shield') {
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+                ctx.fillRect(pixelX + 2, pixelY + 2, w - 4, 3);
             }
         }
     }
 
-    private _renderSpirits(ctx: CanvasRenderingContext2D) {
-        for (const spirit of this.smallSpirits) {
-            if (!spirit.active) continue;
+    // 绘制掉落道具
+    private drawFallingPowerUps(ctx: CanvasRenderingContext2D) {
+        const now = performance.now();
 
-            const { x, y, type, radius, pulsePhase } = spirit;
-            const pulse = 1 + Math.sin(pulsePhase) * 0.15;
-            const r = radius * pulse;
+        for (const powerUp of this.fallingPowerUps) {
+            if (!powerUp.active) continue;
 
-            // Glow
-            ctx.globalAlpha = 0.3;
-            ctx.fillStyle = type === 'butterfly' ? '#c084fc' : type === 'scorpion' ? '#fb7185' : '#818cf8';
-            ctx.beginPath();
-            ctx.arc(x, y, r + 6, 0, 6.2832);
-            ctx.fill();
-
-            // Body
-            ctx.globalAlpha = 1;
-            ctx.fillStyle = type === 'butterfly' ? '#a855f7' : type === 'scorpion' ? '#e11d48' : '#6366f1';
-            ctx.beginPath();
-            ctx.arc(x, y, r, 0, 6.2832);
-            ctx.fill();
-
-            // Type-specific shape
-            ctx.fillStyle = '#fff';
-            ctx.strokeStyle = '#fff';
-            ctx.lineWidth = 1.5;
-
-            if (type === 'butterfly') {
-                // Two wings
-                ctx.beginPath();
-                ctx.ellipse(x - r * 0.5, y, r * 0.5, r * 0.3, -0.3, 0, 6.2832);
-                ctx.fill();
-                ctx.beginPath();
-                ctx.ellipse(x + r * 0.5, y, r * 0.5, r * 0.3, 0.3, 0, 6.2832);
-                ctx.fill();
-            } else if (type === 'scorpion') {
-                // Tail
-                ctx.beginPath();
-                ctx.moveTo(x, y);
-                ctx.lineTo(x + r * 0.8, y - r * 0.8);
-                ctx.stroke();
-            } else {
-                // Spider: 4 legs each side
-                for (let i = -1; i <= 1; i += 2) {
-                    for (let j = 0; j < 4; j++) {
-                        const angle = (j - 1.5) * 0.4;
-                        ctx.beginPath();
-                        ctx.moveTo(x, y);
-                        ctx.lineTo(x + i * r * 1.2 * Math.cos(angle), y + r * Math.sin(angle));
-                        ctx.stroke();
-                    }
-                }
-            }
-        }
-    }
-
-    private _renderPaddle(ctx: CanvasRenderingContext2D) {
-        const half = this.paddleW / 2;
-        const top = this.paddleY - PADDLE_HEIGHT / 2;
-        const x = this.paddleX - half;
-
-        ctx.fillStyle = '#eab308';
-        ctx.fillRect(x, top, this.paddleW, PADDLE_HEIGHT);
-
-        // Shine
-        ctx.fillStyle = 'rgba(255,255,255,0.25)';
-        ctx.fillRect(x, top, this.paddleW, PADDLE_HEIGHT / 3);
-    }
-
-    private _renderBalls(ctx: CanvasRenderingContext2D) {
-        for (const ball of this.balls) {
-            // Trail
-            if (ball.active && ball.trail.length >= 4) {
-                ctx.strokeStyle = ball.isFireball ? 'rgba(255,100,30,0.35)' : 'rgba(234,179,8,0.35)';
-                ctx.lineWidth = 4;
-                ctx.beginPath();
-                ctx.moveTo(ball.trail[0], ball.trail[1]);
-                for (let i = 2; i < ball.trail.length; i += 2) {
-                    ctx.lineTo(ball.trail[i], ball.trail[i + 1]);
-                }
-                ctx.stroke();
+            // 闪烁效果（接近过期时）
+            const remaining = powerUp.expiresAt - now;
+            if (remaining < 2000) {
+                const blink = Math.sin(now / 100) > 0;
+                if (!blink) continue;
             }
 
-            // Ball body
+            const size = 16;
+            const x = powerUp.x;
+            const y = powerUp.y;
+
+            ctx.save();
+
+            // 发光效果
+            ctx.shadowColor = this.getPowerUpColor(powerUp.type);
+            ctx.shadowBlur = 10;
+
+            // 背景圆
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
             ctx.beginPath();
-            ctx.arc(ball.x, ball.y, BALL_RADIUS, 0, 6.2832);
-            ctx.fillStyle = ball.isFireball ? '#f97316' : '#eab308';
+            ctx.arc(x, y, size, 0, 6.28);
             ctx.fill();
-            ctx.strokeStyle = '#fff';
+
+            // 边框
+            ctx.strokeStyle = this.getPowerUpColor(powerUp.type);
             ctx.lineWidth = 2;
             ctx.stroke();
+
+            // 道具图标
+            ctx.fillStyle = this.getPowerUpColor(powerUp.type);
+            this.drawPowerUpIcon(ctx, powerUp.type, x, y);
+
+            ctx.restore();
         }
     }
 
-    private _renderFallingPowerUps(ctx: CanvasRenderingContext2D) {
-        const colors: Record<PowerUpType, string> = {
-            wide_paddle: '#fbbf24',
-            multi_ball: '#a78bfa',
-            slow_motion: '#7dd3fc',
-            fireball: '#f97316',
-        };
+    private getPowerUpColor(type: PowerUpType): string {
+        switch (type) {
+            case 'multi_ball': return '#ff69b4';
+            case 'wide_paddle': return '#ffd700';
+            case 'slow_motion': return '#87ceeb';
+            case 'laser': return '#00d4ff';
+            case 'fireball': return '#ff6b35';
+            case 'short_paddle': return '#e74c3c';
+            case 'speed_up': return '#27ae60';
+            default: return '#ffffff';
+        }
+    }
 
-        for (const fp of this.fallingPowerUps) {
-            const c = colors[fp.type] ?? '#fff';
-            const r = 10;
+    private drawPowerUpIcon(ctx: CanvasRenderingContext2D, type: PowerUpType, cx: number, cy: number) {
+        const size = 8;
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
 
-            // Glow halo
-            ctx.globalAlpha = 0.3;
-            ctx.fillStyle = c;
-            ctx.beginPath();
-            ctx.arc(fp.x, fp.y, r + 5, 0, 6.2832);
-            ctx.fill();
-            ctx.globalAlpha = 1;
+        switch (type) {
+            case 'multi_ball':
+                ctx.fillStyle = '#ff69b4';
+                ctx.beginPath();
+                ctx.arc(cx - 3, cy - 2, 2.5, 0, 6.28);
+                ctx.arc(cx + 3, cy - 2, 2.5, 0, 6.28);
+                ctx.arc(cx, cy + 3, 2.5, 0, 6.28);
+                ctx.fill();
+                break;
+            case 'wide_paddle':
+                ctx.fillStyle = '#ffd700';
+                ctx.fillRect(cx - 6, cy - 2, 12, 4);
+                break;
+            case 'slow_motion':
+                ctx.fillStyle = '#87ceeb';
+                ctx.beginPath();
+                ctx.moveTo(cx, cy - 5);
+                ctx.lineTo(cx + 4, cy);
+                ctx.lineTo(cx, cy + 5);
+                ctx.lineTo(cx - 4, cy);
+                ctx.closePath();
+                ctx.fill();
+                break;
+            case 'laser':
+                ctx.strokeStyle = '#00d4ff';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(cx, cy - 6);
+                ctx.lineTo(cx, cy + 6);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(cx - 4, cy);
+                ctx.lineTo(cx + 4, cy);
+                ctx.stroke();
+                break;
+            case 'fireball':
+                ctx.fillStyle = '#ff6b35';
+                ctx.beginPath();
+                ctx.arc(cx, cy, size * 0.6, 0, 6.28);
+                ctx.fill();
+                break;
+            case 'short_paddle':
+                ctx.fillStyle = '#e74c3c';
+                ctx.fillRect(cx - 4, cy - 1, 8, 2);
+                break;
+            case 'speed_up':
+                ctx.fillStyle = '#27ae60';
+                ctx.beginPath();
+                ctx.moveTo(cx, cy - 5);
+                ctx.lineTo(cx + 4, cy + 3);
+                ctx.lineTo(cx - 4, cy + 3);
+                ctx.closePath();
+                ctx.fill();
+                break;
+        }
 
-            // Circle
-            ctx.fillStyle = c;
-            ctx.beginPath();
-            ctx.arc(fp.x, fp.y, r, 0, 6.2832);
-            ctx.fill();
+        ctx.restore();
+    }
 
-            // Icon inside
-            ctx.fillStyle = '#fff';
-            ctx.strokeStyle = '#fff';
-            ctx.lineWidth = 1.5;
-            switch (fp.type) {
-                case 'wide_paddle':
-                    ctx.fillRect(fp.x - 6, fp.y - 2, 12, 4);
-                    break;
-                case 'multi_ball':
-                    for (let k = -1; k <= 1; k++) {
-                        ctx.beginPath();
-                        ctx.arc(fp.x + k * 4, fp.y, 2, 0, 6.2832);
-                        ctx.fill();
-                    }
-                    break;
-                case 'slow_motion':
+    private drawSpiritGuardIcon(ctx: CanvasRenderingContext2D, type: SpiritType, cx: number, cy: number) {
+        ctx.save();
+        ctx.fillStyle = '#e67e22';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        switch (type) {
+            case 'butterfly':
+                ctx.beginPath();
+                ctx.ellipse(cx - 3, cy, 3, 5, -0.3, 0, 6.28);
+                ctx.ellipse(cx + 3, cy, 3, 5, 0.3, 0, 6.28);
+                ctx.fill();
+                break;
+            case 'scorpion':
+                ctx.beginPath();
+                ctx.arc(cx, cy, 4, 0, 6.28);
+                ctx.fill();
+                break;
+            case 'spider':
+                ctx.beginPath();
+                ctx.arc(cx, cy, 3, 0, 6.28);
+                ctx.fill();
+                for (let i = 0; i < 4; i++) {
+                    const angle = (i / 4) * 6.28;
                     ctx.beginPath();
-                    ctx.moveTo(fp.x, fp.y - 5);
-                    ctx.lineTo(fp.x, fp.y + 5);
+                    ctx.moveTo(cx, cy);
+                    ctx.lineTo(cx + Math.cos(angle) * 7, cy + Math.sin(angle) * 7);
+                    ctx.strokeStyle = '#e67e22';
+                    ctx.lineWidth = 1;
                     ctx.stroke();
-                    break;
-                case 'fireball':
-                    ctx.beginPath();
-                    ctx.moveTo(fp.x, fp.y - 5);
-                    ctx.lineTo(fp.x + 4, fp.y + 3);
-                    ctx.lineTo(fp.x - 4, fp.y + 3);
-                    ctx.closePath();
-                    ctx.fill();
-                    break;
+                }
+                break;
+        }
+
+        ctx.restore();
+    }
+
+    private drawSpirits(ctx: CanvasRenderingContext2D) {
+        for (const spirit of this.spirits) {
+            if (!spirit.active) continue;
+
+            const pulse = Math.sin(spirit.pulsePhase) * 0.2 + 1;
+            const size = spirit.radius * pulse;
+
+            ctx.save();
+            ctx.fillStyle = spirit.type === 'butterfly' ? '#ff69b4' :
+                           spirit.type === 'scorpion' ? '#e67e22' : '#9b59b6';
+
+            ctx.shadowColor = ctx.fillStyle as string;
+            ctx.shadowBlur = 15;
+
+            ctx.beginPath();
+            ctx.arc(spirit.pos.x, spirit.pos.y, size, 0, 6.28);
+            ctx.fill();
+
+            if (spirit.type === 'butterfly') {
+                ctx.beginPath();
+                ctx.ellipse(spirit.pos.x - 6, spirit.pos.y - 4, 5, 8, -0.3, 0, 6.28);
+                ctx.ellipse(spirit.pos.x + 6, spirit.pos.y - 4, 5, 8, 0.3, 0, 6.28);
+                ctx.fill();
             }
+
+            ctx.restore();
         }
     }
 
-    private _renderHUD(ctx: CanvasRenderingContext2D) {
-        // Progress percentage
-        const percent = this.getRevealedPercent();
-        ctx.fillStyle = 'rgba(255,255,255,0.9)';
-        ctx.font = 'bold 16px system-ui';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'top';
-        ctx.fillText(`${Math.round(percent * 100)}%`, 12, 12);
+    private drawBalls(ctx: CanvasRenderingContext2D) {
+        for (const ball of this.balls) {
+            if (!ball.active) continue;
 
-        // Balls remaining
-        ctx.textAlign = 'right';
-        ctx.fillText(`⚪ ${this.ballsRemaining}`, this.W - 12, 12);
+            // Trail
+            ctx.save();
+            for (let i = 0; i < ball.trailCount; i++) {
+                const idx = (ball.trailHead - ball.trailCount + i + MAX_TRAIL_LEN) % MAX_TRAIL_LEN;
+                const x = ball.trail[idx * 2];
+                const y = ball.trail[idx * 2 + 1];
+                const alpha = (i / ball.trailCount) * 0.5;
+                const r = ball.radius * (i / ball.trailCount);
+
+                ctx.globalAlpha = alpha;
+                ctx.fillStyle = ball.isFireball ? '#ff6b35' : '#facc15';
+                ctx.beginPath();
+                ctx.arc(x, y, r, 0, 6.28);
+                ctx.fill();
+            }
+            ctx.restore();
+
+            // Ball
+            ctx.save();
+            if (ball.isFireball) {
+                ctx.shadowColor = '#ff6b35';
+                ctx.shadowBlur = 20;
+                ctx.fillStyle = '#ff6b35';
+            } else {
+                ctx.fillStyle = '#facc15';
+            }
+
+            ctx.beginPath();
+            ctx.arc(ball.pos.x, ball.pos.y, ball.radius, 0, 6.28);
+            ctx.fill();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(ball.pos.x - 2, ball.pos.y - 2, ball.radius * 0.3, 0, 6.28);
+            ctx.fill();
+
+            ctx.restore();
+        }
     }
 
-    // ── PUBLIC API ───────────────────────────────────────────
+    private drawPaddle(ctx: CanvasRenderingContext2D) {
+        const now = performance.now();
+        const isFlashing = this.paddleFlashTime > 0;
+        const isWide = now < this.widePaddleExpiresAt;
+        const isShort = now < this.shortPaddleExpiresAt;
 
-    getRevealedPercent(): number {
-        if (this._totalBricks === 0) return 0;
-        return this._revealedCount / this._totalBricks;
+        let halfW = this.paddleHalfW;
+        if (isWide) halfW *= 1.5;
+        if (isShort) halfW *= 0.65;
+
+        const left = this.paddleX - halfW;
+        const right = this.paddleX + halfW;
+        const top = this.paddleTop;
+        const bottom = this.paddleBottom;
+
+        ctx.save();
+
+        if (isFlashing) {
+            ctx.shadowColor = '#ffffff';
+            ctx.shadowBlur = 20;
+        }
+
+        const gradient = ctx.createLinearGradient(left, top, left, bottom);
+        if (isFlashing) {
+            gradient.addColorStop(0, '#ffffff');
+            gradient.addColorStop(1, '#cccccc');
+        } else {
+            gradient.addColorStop(0, '#4a90d9');
+            gradient.addColorStop(1, '#2d5a87');
+        }
+
+        ctx.fillStyle = gradient;
+        ctx.beginPath();
+        ctx.arc(left + 15, top + (bottom - top) / 2, (bottom - top) / 2, 0, 6.28);
+        ctx.arc(right - 15, top + (bottom - top) / 2, (bottom - top) / 2, 0, 6.28);
+        ctx.fill();
+
+        ctx.fillRect(left + 15, top, right - left - 30, bottom - top);
+
+        ctx.restore();
     }
 
-    get remainingBalls(): number {
-        return this.ballsRemaining;
+    private lightenColor(hex: string, amount: number): string {
+        const num = parseInt(hex.replace('#', ''), 16);
+        const r = Math.min(255, (num >> 16) + amount);
+        const g = Math.min(255, ((num >> 8) & 0x00ff) + amount);
+        const b = Math.min(255, (num & 0x0000ff) + amount);
+        return `rgb(${r},${g},${b})`;
     }
 
-    get hasActivePowerUps(): boolean {
-        return this.activePowerUps.length > 0;
+    // Public Methods
+    handleTouch(x: number) {
+        this.paddleX = Math.max(this.paddleHalfW, Math.min(this.canvasWidth - this.paddleHalfW, x));
+
+        if (this.launchPending) {
+            this.launchBall();
+        }
     }
 
-    getActivePowerUpTypes(): string[] {
-        return this.activePowerUps.map(p => p.type);
+    private launchBall() {
+        const ball = this.balls.find(b => !b.active);
+        if (ball) {
+            ball.active = true;
+            ball.pos = { x: this.paddleX, y: this.paddleY - 20 };
+            const angle = (Math.random() - 0.5) * 0.5 - Math.PI / 2;
+            ball.velocity = {
+                x: Math.cos(angle) * BALL_SPEED,
+                y: Math.sin(angle) * BALL_SPEED
+            };
+            ball.trailCount = 0;
+            ball.trailHead = 0;
+            this.launchPending = false;
+        }
+    }
+
+    handleTap() {
+        if (this.isWon && this.showTapHint && this.onWonClick) {
+            this.onWonClick();
+        }
+    }
+
+    get revealPercent(): number {
+        return this.totalBricks > 0 ? this.revealedCount / this.totalBricks : 0;
     }
 }
