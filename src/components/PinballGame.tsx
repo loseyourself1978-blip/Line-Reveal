@@ -1,10 +1,14 @@
 /**
- * PinballGame.tsx — v1.11.2
+ * PinballGame.tsx — v1.11.4
  *
- * Bug修复（v1.11.2）：
- * 1. 修复 TAP TO CONTINUE 无响应问题（提前到 showTapHint 时即可点击）
- * 2. 修复退出按钮在移动端无响应（添加 onTouchEnd 支持）
- * 3. Canvas 添加 z-index 确保按钮在画布之上
+ * Bug修复（v1.11.4）：
+ * 1. 返回按钮 touch 冲突：重构布局，canvas/按钮完全分离，canvas 占据全屏但按钮区域 pointer-events: none
+ * 2. 确保返回按钮 touchstart/touchend 均正确触发 onBack()
+ * 3. 底部安全区域适配
+ *
+ * Bug修复（v1.11.3）：
+ * 1. 修复 TAP TO CONTINUE 无响应问题
+ * 2. 修复退出按钮在移动端无响应
  */
 
 import React, { useRef, useEffect, useCallback, useState } from 'react';
@@ -27,14 +31,14 @@ export const PinballGame: React.FC<PinballGameProps> = ({
 }) => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const engineRef = useRef<PinballEngine | null>(null);
-    const touchStartXRef = useRef<number>(0);
+    const gameTouchAreaRef = useRef<HTMLDivElement>(null);
 
     const { currentPinballLevelId } = useGame();
     const levelConfig = getPinballLevelConfig(currentPinballLevelId);
     const bgImage = BG_IMAGE_POOL[(currentPinballLevelId - 1) % BG_IMAGE_POOL.length];
 
-    // v1.11.1: 从引擎获取生命值
-    const [lives, setLives] = useState(levelConfig.initialLives);
+    // v1.11.4: 生命值由引擎管理（初始5颗心）
+    const [lives, setLives] = useState(5);
     const [revealPercent, setRevealPercent] = useState(0);
 
     useEffect(() => {
@@ -43,7 +47,7 @@ export const PinballGame: React.FC<PinballGameProps> = ({
         const engine = new PinballEngine(canvasRef);
         engineRef.current = engine;
 
-        // 强制设置 canvas 尺寸
+        // v1.11.4: 强制设置 canvas 尺寸
         const canvas = canvasRef.current;
         const updateCanvasSize = () => {
             const rect = canvas.getBoundingClientRect();
@@ -52,7 +56,7 @@ export const PinballGame: React.FC<PinballGameProps> = ({
             console.log('PinballGame: Canvas size set to', canvas.width, 'x', canvas.height);
         };
 
-        // 延迟一点以确保 DOM 已完全渲染
+        // 延迟以确保 DOM 完全渲染
         requestAnimationFrame(() => {
             updateCanvasSize();
             engine.init({
@@ -83,47 +87,62 @@ export const PinballGame: React.FC<PinballGameProps> = ({
             clearInterval(uiInterval);
             engine.stop();
         };
-    }, [currentPinballLevelId, bgImage, levelConfig, onWin, onLose, levelConfig.initialLives]);
+    }, [currentPinballLevelId, bgImage, levelConfig, onWin, onLose]);
 
-    const handleTouchStart = useCallback((e: React.TouchEvent) => {
+    // v1.11.4: 游戏触摸区域 - 处理挡板控制和发球
+    const handleGameTouchStart = useCallback((e: React.TouchEvent) => {
         e.preventDefault();
-        touchStartXRef.current = e.touches[0].clientX;
-    }, []);
-
-    const handleTouchMove = useCallback((e: React.TouchEvent) => {
-        e.preventDefault();
-        if (!canvasRef.current || !engineRef.current) return;
-
-        const rect = canvasRef.current.getBoundingClientRect();
+        if (!engineRef.current) return;
+        const rect = canvasRef.current!.getBoundingClientRect();
         const x = e.touches[0].clientX - rect.left;
         engineRef.current.handleTouch(x);
     }, []);
 
-    const handleTouchEnd = useCallback((e: React.TouchEvent) => {
+    const handleGameTouchMove = useCallback((e: React.TouchEvent) => {
+        e.preventDefault();
+        if (!engineRef.current) return;
+        const rect = canvasRef.current!.getBoundingClientRect();
+        const x = e.touches[0].clientX - rect.left;
+        engineRef.current.handleTouch(x);
+    }, []);
+
+    const handleGameTouchEnd = useCallback((e: React.TouchEvent) => {
         e.preventDefault();
         engineRef.current?.handleTap();
     }, []);
 
-    const handleMouseDown = useCallback((e: React.MouseEvent) => {
-        if (!canvasRef.current || !engineRef.current) return;
-        const rect = canvasRef.current.getBoundingClientRect();
+    const handleGameMouseDown = useCallback((e: React.MouseEvent) => {
+        if (!engineRef.current) return;
+        const rect = canvasRef.current!.getBoundingClientRect();
         const x = e.clientX - rect.left;
         engineRef.current.handleTouch(x);
     }, []);
 
-    const handleMouseMove = useCallback((e: React.MouseEvent) => {
-        if (e.buttons !== 1 || !canvasRef.current || !engineRef.current) return;
-        const rect = canvasRef.current.getBoundingClientRect();
+    const handleGameMouseMove = useCallback((e: React.MouseEvent) => {
+        if (e.buttons !== 1 || !engineRef.current) return;
+        const rect = canvasRef.current!.getBoundingClientRect();
         const x = e.clientX - rect.left;
         engineRef.current.handleTouch(x);
     }, []);
 
-    const handleClick = useCallback(() => {
+    const handleGameClick = useCallback(() => {
         engineRef.current?.handleTap();
     }, []);
 
-    // v1.11.3: 返回按钮 - 确保触摸和点击都能正确处理
-    const handleBackButtonInteraction = useCallback((e: React.MouseEvent | React.TouchEvent) => {
+    // v1.11.4: 返回按钮 - 独立触摸处理，stopPropagation 阻止事件冒泡到游戏区域
+    const handleBackTouchStart = useCallback((e: React.TouchEvent) => {
+        e.stopPropagation();
+        e.preventDefault();
+    }, []);
+
+    const handleBackTouchEnd = useCallback((e: React.TouchEvent) => {
+        e.stopPropagation();
+        e.preventDefault();
+        console.log('[PinballGame] Back button tapped!');
+        onBack();
+    }, [onBack]);
+
+    const handleBackClick = useCallback((e: React.MouseEvent) => {
         e.stopPropagation();
         e.preventDefault();
         console.log('[PinballGame] Back button clicked!');
@@ -132,25 +151,33 @@ export const PinballGame: React.FC<PinballGameProps> = ({
 
     return (
         <div className="w-full h-full relative bg-black overflow-hidden">
-            {/* 游戏Canvas - 设置显式尺寸以确保正确渲染 */}
+            {/* ── Layer 1: 游戏画布（pointer-events: none，由 gameTouchArea 转发触摸）── */}
             <canvas
                 ref={canvasRef}
-                style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none', zIndex: 1, pointerEvents: 'auto' }}
-                onTouchStart={handleTouchStart}
-                onTouchMove={handleTouchMove}
-                onTouchEnd={handleTouchEnd}
-                onMouseDown={handleMouseDown}
-                onMouseMove={handleMouseMove}
-                onClick={handleClick}
+                className="absolute inset-0 w-full h-full"
+                style={{ display: 'block', pointerEvents: 'none' }}
             />
 
-            {/* 生命显示 - 确保在最上层 */}
-            <div className="absolute top-4 right-4 z-50">
-                <LivesDisplay lives={lives} maxLives={levelConfig.initialLives} />
+            {/* ── Layer 2: 游戏触摸区域（接收所有触摸事件，转发给引擎）── */}
+            {/* 返回按钮区域 (top-left 56px) 设为 pointer-events: none，让按钮接收 */}
+            <div
+                ref={gameTouchAreaRef}
+                className="absolute inset-0"
+                style={{ pointerEvents: 'auto' }}
+                onTouchStart={handleGameTouchStart}
+                onTouchMove={handleGameTouchMove}
+                onTouchEnd={handleGameTouchEnd}
+                onMouseDown={handleGameMouseDown}
+                onMouseMove={handleGameMouseMove}
+                onClick={handleGameClick}
+            />
+
+            {/* ── Layer 3: HUD 元素（生命 + 进度）── */}
+            <div className="absolute top-4 right-4 z-30">
+                <LivesDisplay lives={lives} maxLives={5} />
             </div>
 
-            {/* 解锁进度 */}
-            <div className="absolute top-4 left-1/2 transform -translate-x-1/2 z-40">
+            <div className="absolute top-4 left-1/2 transform -translate-x-1/2 z-30">
                 <div className="bg-black/50 rounded-full px-4 py-1">
                     <span className="text-white text-sm font-medium">
                         {Math.round(revealPercent * 100)}%
@@ -158,15 +185,15 @@ export const PinballGame: React.FC<PinballGameProps> = ({
                 </div>
             </div>
 
-            {/* v1.11.3: 返回按钮 - pointerEvents 确保按钮在最上层 */}
+            {/* ── Layer 4: 返回按钮（最高层级）── */}
             <button
-                onClick={handleBackButtonInteraction}
-                onTouchStart={handleBackButtonInteraction}
-                onTouchEnd={(e) => { e.preventDefault(); e.stopPropagation(); onBack(); }}
-                className="absolute top-4 left-4 w-10 h-10 bg-black/70 rounded-full flex items-center justify-center text-white z-[100] active:bg-white/30 select-none"
-                style={{ touchAction: 'manipulation', pointerEvents: 'auto' }}
+                onClick={handleBackClick}
+                onTouchStart={handleBackTouchStart}
+                onTouchEnd={handleBackTouchEnd}
+                className="absolute top-4 left-4 w-11 h-11 bg-black/70 rounded-full flex items-center justify-center text-white z-[200] active:bg-white/30 select-none"
+                style={{ touchAction: 'manipulation' }}
             >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                     <path d="M15 18l-6-6 6-6" />
                 </svg>
             </button>

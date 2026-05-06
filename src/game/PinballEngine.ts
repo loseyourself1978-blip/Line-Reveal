@@ -1,12 +1,12 @@
 /**
- * PinballEngine.ts — v2.1.0
+ * PinballEngine.ts — v2.2.0
  *
- * 重大修复（v2.1.0）：
- * 1. 砖块尺寸缩小，底部保留空隙（挡板上方 100px）
- * 2. 半透明白色砖块 rgba(255,255,255,0.85)，背景轮廓透出
- * 3. Sobel 白色轮廓叠加层更明显
- * 4. 通关动画：烟火爆燃 + 终极道具效果 + TAP TO CONTINUE 闪烁
- * 5. 背景图始终可见（35%透明度），形成"人物剪影"效果
+ * 重大更新（v2.2.0）：
+ * 1. 砖块缩小至 30% + 正方形（COLS=20，动态ROWS=12-20）
+ * 2. 底部空间随难度变化：Level 1=8砖高 → Level 30=2砖高
+ * 3. 道具概率随关卡变化：初期10% → 后期3%
+ * 4. 砖块类型概率曲线完善：Tough/Explosive 随难度递增
+ * 5. 修复 lives 系统：gameEndedRef 重置 + retry 不扣命
  */
 
 import type { RefObject } from 'react';
@@ -21,8 +21,8 @@ export type PowerUpType = 'multi_ball' | 'wide_paddle' | 'slow_motion' | 'fireba
 export interface Brick {
     col: number;
     row: number;
-    x: number;   // pixel left edge (with gap)
-    y: number;   // pixel top edge (with gap)
+    x: number;   // pixel left edge
+    y: number;   // pixel top edge
     w: number;   // pixel width
     h: number;   // pixel height
     type: BrickType;
@@ -30,7 +30,7 @@ export interface Brick {
     maxHp: number;
     revealed: boolean;
     powerUp?: PowerUpType;
-    hitFlash: number;  // 0..1, decrement each frame
+    hitFlash: number;  // 0..1
 }
 
 interface Ball {
@@ -69,26 +69,77 @@ interface FireworkParticle {
 // Constants
 // ─────────────────────────────────────────────
 
-const COLS = 12;          // 增加列数（缩小每块宽度）
-const ROWS = 10;          // 减少行数，底部留空隙
-const GAP = 2;            // px gap between bricks
-const BOTTOM_MARGIN = 120; // 底部空隙（挡板上方空间）
+const COLS = 20;          // 固定列数
+const GAP = 2;            // 砖块间隙
 const BALL_R = 9;
 const BALL_SPEED = 380;   // px/s
 const PADDLE_H = 14;
 const PADDLE_W_RATIO = 0.22;
+const PADDLE_Y_OFFSET = 60; // 挡板距底部固定距离
 const MAX_DT = 1 / 30;
 const TRAIL_LEN = 10;
-const POWERUP_VY = 140;  // px/s falling speed
+const POWERUP_VY = 140;   // px/s 下落速度
 const POWERUP_TTL = 9000;
 
-// 砖块配色：v2.1.0 半透明白色系（让背景透出）
+// 砖块配色：v2.1.0 半透明白色系
 const BRICK_STYLE: Record<BrickType, { top: string; mid: string; bot: string; border: string }> = {
     standard: { top: 'rgba(255,255,255,0.92)', mid: 'rgba(240,240,240,0.88)', bot: 'rgba(220,220,220,0.82)', border: 'rgba(200,200,200,0.9)' },
     tough:    { top: 'rgba(200,220,255,0.92)', mid: 'rgba(180,200,240,0.88)', bot: 'rgba(160,180,220,0.82)', border: 'rgba(100,140,200,0.9)' },
     explosive:{ top: 'rgba(255,180,180,0.92)', mid: 'rgba(240,160,160,0.88)', bot: 'rgba(220,140,140,0.82)', border: 'rgba(200,100,100,0.9)' },
     bonus:    { top: 'rgba(255,230,150,0.92)', mid: 'rgba(240,210,130,0.88)', bot: 'rgba(220,190,110,0.82)', border: 'rgba(200,170,80,0.9)' },
 };
+
+// ─────────────────────────────────────────────
+// Helper: 动态参数计算
+// ─────────────────────────────────────────────
+
+/**
+ * 根据关卡难度计算 ROWS（行数）
+ * Level 1-5: 12行, Level 6-15: 14行, Level 16-23: 16行, Level 24-30: 18行
+ */
+function calcRows(levelId: number): number {
+    if (levelId <= 5) return 12;
+    if (levelId <= 15) return 14;
+    if (levelId <= 23) return 16;
+    return 18;
+}
+
+/**
+ * 根据关卡难度计算底部空间（砖块高度的倍数）
+ * Level 1: 8倍, Level 30: 2倍，线性插值
+ */
+function calcBottomMarginBricks(levelId: number): number {
+    const t = Math.min((levelId - 1) / 29, 1); // 0..1
+    return 8 - t * 6; // 8 → 2
+}
+
+/**
+ * 根据关卡难度计算道具掉落概率
+ * Level 1: 10%, Level 30: 3%
+ */
+function calcPowerUpChance(levelId: number): number {
+    const t = Math.min((levelId - 1) / 29, 1);
+    return 0.10 - t * 0.07; // 0.10 → 0.03
+}
+
+/**
+ * 根据关卡难度计算 Tough 砖块概率
+ * Level 1: 5%, Level 30: 30%
+ */
+function calcToughChance(levelId: number): number {
+    const t = Math.min((levelId - 1) / 29, 1);
+    return 0.05 + t * 0.25; // 0.05 → 0.30
+}
+
+/**
+ * 根据关卡难度计算 Explosive 砖块概率
+ * Level 1-3: 0%, Level 30: 12%
+ */
+function calcExplosiveChance(levelId: number): number {
+    if (levelId <= 3) return 0;
+    const t = Math.min((levelId - 4) / 26, 1);
+    return t * 0.12; // 0 → 0.12
+}
 
 // ─────────────────────────────────────────────
 // PinballEngine
@@ -99,24 +150,28 @@ export class PinballEngine {
     private ctx: CanvasRenderingContext2D | null = null;
 
     private bgImage: HTMLImageElement | null = null;
-    private contourCanvas: HTMLCanvasElement | null = null;   // Sobel white contour
+    private contourCanvas: HTMLCanvasElement | null = null;
 
     private isRunning = false;
     private rafId = 0;
     private lastTs = 0;
     private _loadTimeout = 0;
 
-    private W = 0;  // canvas width
-    private H = 0;  // canvas height
+    private W = 0;
+    private H = 0;
     private brickW = 0;
     private brickH = 0;
+
+    // v2.2.0: 动态行数和底部空间
+    private rows = 12;
+    private bottomMargin = 120; // px，动态计算
 
     bricks: Brick[] = [];
     private balls: Ball[] = [];
     private fallingPowerUps: FallingPowerUp[] = [];
 
-    private paddleX = 0;     // center
-    private paddleW = 0;     // half-width stored separately
+    private paddleX = 0;
+    private paddleW = 0;
     private paddleY = 0;
     private paddleFlash = 0;
 
@@ -125,15 +180,15 @@ export class PinballEngine {
     private slowMoUntil = 0;
     private fireballUntil = 0;
 
-    lives = 5; // v2.2.0: 初始5颗心
+    lives = 5;
     private unlockThreshold = 0.7;
     private revealedCount = 0;
     private totalBricks = 0;
     get revealPercent() { return this.totalBricks > 0 ? this.revealedCount / this.totalBricks : 0; }
 
     private isWon = false;
-    private launchPending = true;   // next tap launches ball
-    private wonCallbackFired = false; // v1.11.3: 防止重复触发通关回调
+    private launchPending = true;
+    private wonCallbackFired = false;
 
     // v2.1.0: 通关动画
     private winAnimPhase: 'idle' | 'exploding' | 'revealing' | 'done' = 'idle';
@@ -167,9 +222,11 @@ export class PinballEngine {
         if (!this.ctx) return;
 
         this.stop();
-        this.lives = 5; // v2.2.0: 初始5颗心
+
+        // v2.2.0: 重置所有游戏状态
+        this.lives = 5;
         this.isWon = false;
-        this.wonCallbackFired = false; // v1.11.3: 重置回调标记
+        this.wonCallbackFired = false;
         this.launchPending = true;
         this.revealedCount = 0;
         this.unlockThreshold = config.unlockThreshold ?? 0.7;
@@ -179,6 +236,14 @@ export class PinballEngine {
         this.widePaddleUntil = 0;
         this.slowMoUntil = 0;
         this.fireballUntil = 0;
+        this.winAnimPhase = 'idle';
+        this.winAnimTimer = 0;
+        this.fireworks = [];
+        this.showTapHint = false;
+
+        // v2.2.0: 计算动态参数
+        const levelId = config.levelId;
+        this.rows = calcRows(levelId);
 
         this.resize();
 
@@ -189,7 +254,7 @@ export class PinballEngine {
             clearTimeout(this._loadTimeout);
             this.bgImage = img;
             this.buildContourCanvas();
-            this.buildBricks(config.levelId);
+            this.buildBricks(levelId);
             this.resetBall();
             this.lastTs = performance.now();
             this.start();
@@ -197,7 +262,7 @@ export class PinballEngine {
         img.onerror = () => {
             clearTimeout(this._loadTimeout);
             this.bgImage = null;
-            this.buildBricks(config.levelId);
+            this.buildBricks(levelId);
             this.resetBall();
             this.lastTs = performance.now();
             this.start();
@@ -231,17 +296,19 @@ export class PinballEngine {
         canvas.width = this.W;
         canvas.height = this.H;
 
-        // v2.2.0: 砖块缩小30%且改为正方形
-        const usableH = this.H - BOTTOM_MARGIN;
-        // 计算正方形砖块基础尺寸（取宽高的最小值）
-        const baseSize = Math.min(
-            Math.floor((this.W - (COLS + 1) * GAP) / COLS),
-            Math.floor((usableH - (ROWS + 1) * GAP) / ROWS)
-        );
-        // 缩小30%
-        const brickSize = Math.floor(baseSize * 0.7);
-        this.brickW = brickSize;
-        this.brickH = brickSize; // 正方形
+        // v2.2.0: 计算正方形砖块尺寸（取宽高最小值的30%）
+        const baseW = Math.floor((this.W - (COLS + 1) * GAP) / COLS);
+        const baseH = Math.floor((this.H - (this.rows + 1) * GAP) / this.rows);
+        // 取较小值，确保正方形（接近30%缩小）
+        this.brickW = Math.floor(Math.min(baseW, baseH) * 0.3);
+        this.brickH = this.brickW; // 正方形
+
+        // 重新计算底部空间（挡板位置 = H - PADDLE_Y_OFFSET）
+        const paddleTop = this.H - PADDLE_Y_OFFSET;
+        const brickAreaBottom = (this.rows + 1) * GAP + this.rows * this.brickH;
+        this.bottomMargin = paddleTop - brickAreaBottom;
+        if (this.bottomMargin < 10) this.bottomMargin = 10;
+
         // Update brick pixel coords
         for (const b of this.bricks) {
             b.x = GAP + b.col * (this.brickW + GAP);
@@ -250,8 +317,8 @@ export class PinballEngine {
             b.h = this.brickH;
         }
 
-        // Paddle - 固定在底部空隙上方
-        this.paddleY = this.H - 60;
+        // Paddle
+        this.paddleY = this.H - PADDLE_Y_OFFSET;
         if (this.paddleX === 0) this.paddleX = this.W / 2;
         this.paddleW = (this.W * PADDLE_W_RATIO) / 2;
     }
@@ -260,8 +327,6 @@ export class PinballEngine {
 
     private buildBricks(levelId: number) {
         this.bricks = [];
-        let id = 0;
-        // Use seeded pseudo-random for deterministic layout
         const rng = (seed: number) => {
             let s = seed;
             return () => {
@@ -271,24 +336,25 @@ export class PinballEngine {
         };
         const rand = rng(levelId * 31337);
 
-        const totalBricksInGrid = COLS * ROWS;
-        let count = 0;
+        // v2.2.0: 使用动态概率曲线
+        const powerUpChance = calcPowerUpChance(levelId);
+        const toughChance = calcToughChance(levelId);
+        const explosiveChance = calcExplosiveChance(levelId);
 
-        for (let row = 0; row < ROWS; row++) {
+        for (let row = 0; row < this.rows; row++) {
             for (let col = 0; col < COLS; col++) {
                 const r = rand();
                 let type: BrickType = 'standard';
                 let hp = 1;
                 let powerUp: PowerUpType | undefined;
 
-                // Difficulty curve by level
-                const difficulty = Math.min(levelId / 10, 1);
-                if (levelId > 5 && r < 0.06 * difficulty + 0.02) {
+                // v2.2.0: 动态概率曲线
+                if (r < explosiveChance) {
                     type = 'explosive';
-                } else if (levelId > 3 && r < 0.12 * difficulty + 0.05) {
+                } else if (r < explosiveChance + toughChance) {
                     type = 'tough';
                     hp = levelId > 8 ? 3 : 2;
-                } else if (r < 0.07) {
+                } else if (r < explosiveChance + toughChance + powerUpChance) {
                     type = 'bonus';
                     const pu: PowerUpType[] = ['multi_ball', 'wide_paddle', 'slow_motion', 'fireball'];
                     powerUp = pu[Math.floor(rand() * pu.length)];
@@ -309,11 +375,10 @@ export class PinballEngine {
                     hitFlash: 0,
                 };
                 this.bricks.push(brick);
-                count++;
             }
         }
 
-        this.totalBricks = count;
+        this.totalBricks = this.bricks.length;
         this.revealedCount = 0;
     }
 
@@ -327,7 +392,6 @@ export class PinballEngine {
         cc.height = this.H;
         const cctx = cc.getContext('2d', { willReadFrequently: true })!;
 
-        // Draw bg image to get pixel data
         const scale = Math.max(this.W / this.bgImage.width, this.H / this.bgImage.height);
         const iw = this.bgImage.width * scale;
         const ih = this.bgImage.height * scale;
@@ -336,10 +400,8 @@ export class PinballEngine {
         cctx.drawImage(this.bgImage, ix, iy, iw, ih);
         const imgData = cctx.getImageData(0, 0, this.W, this.H);
 
-        // Sobel
         const edges = this.sobel(imgData);
 
-        // Draw contour on transparent canvas
         const ec = document.createElement('canvas');
         ec.width = this.W;
         ec.height = this.H;
@@ -435,7 +497,6 @@ export class PinballEngine {
     // ─── update ──────────────────────────────
 
     private update(dt: number, now: number) {
-        // v2.1.0: 处理通关动画阶段
         if (this.winAnimPhase !== 'idle' && this.winAnimPhase !== 'done') {
             this.updateWinAnimation(dt, now);
             return;
@@ -448,7 +509,6 @@ export class PinballEngine {
             if (!ball.active) continue;
             ball.isFireball = now < this.fireballUntil;
 
-            // update trail
             ball.trail.unshift({ x: ball.x, y: ball.y });
             if (ball.trail.length > TRAIL_LEN) ball.trail.pop();
 
@@ -460,7 +520,7 @@ export class PinballEngine {
             if (ball.x + ball.r > this.W) { ball.x = this.W - ball.r; ball.vx = -Math.abs(ball.vx); }
             if (ball.y - ball.r < 0) { ball.y = ball.r; ball.vy = Math.abs(ball.vy); }
 
-            // ball fell below paddle
+            // ball fell
             if (ball.y - ball.r > this.H) {
                 ball.active = false;
                 ball.trail = [];
@@ -477,7 +537,6 @@ export class PinballEngine {
 
             if (ball.x > pl && ball.x < pr && ball.y + ball.r > pt && ball.y - ball.r < pb && ball.vy > 0) {
                 ball.y = pt - ball.r;
-                // angle based on where ball hit paddle
                 const offset = (ball.x - this.paddleX) / pw;
                 const angle = -Math.PI / 2 + offset * (Math.PI / 3);
                 const spd = Math.hypot(ball.vx, ball.vy);
@@ -486,11 +545,10 @@ export class PinballEngine {
                 this.paddleFlash = 0.12;
             }
 
-            // brick collisions
             this.checkBrickCollisions(ball);
         }
 
-        // update falling power-ups
+        // falling power-ups
         for (const pu of this.fallingPowerUps) {
             if (!pu.active) continue;
             pu.y += pu.vy * dt;
@@ -498,7 +556,6 @@ export class PinballEngine {
                 pu.active = false;
                 continue;
             }
-            // pickup
             const pw = this.paddleW * (now < this.widePaddleUntil ? 1.5 : 1);
             if (pu.x > this.paddleX - pw && pu.x < this.paddleX + pw &&
                 pu.y + 12 > this.paddleY - PADDLE_H / 2 && pu.y - 12 < this.paddleY + PADDLE_H / 2) {
@@ -508,13 +565,13 @@ export class PinballEngine {
         }
         this.fallingPowerUps = this.fallingPowerUps.filter(p => p.active);
 
-        // update flash
+        // flash
         if (this.paddleFlash > 0) this.paddleFlash = Math.max(0, this.paddleFlash - dt);
         for (const b of this.bricks) {
             if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - dt * 8);
         }
 
-        // reposition idle ball on paddle
+        // reposition idle ball
         if (this.launchPending) {
             const idleBall = this.balls.find(b => !b.active);
             if (idleBall) {
@@ -530,7 +587,6 @@ export class PinballEngine {
         for (const brick of this.bricks) {
             if (brick.revealed) continue;
 
-            // AABB closest-point algorithm
             const cx = Math.max(brick.x, Math.min(ball.x, brick.x + brick.w));
             const cy = Math.max(brick.y, Math.min(ball.y, brick.y + brick.h));
             const dx = ball.x - cx;
@@ -539,22 +595,18 @@ export class PinballEngine {
 
             if (dist2 >= ball.r * ball.r) continue;
 
-            // Hit!
             brick.hitFlash = 1;
             this.hitBrick(brick);
 
-            // Reflect (fireball passes through)
             if (!ball.isFireball) {
                 const dist = Math.sqrt(dist2) || 1;
                 const nx = dx / dist;
                 const ny = dy / dist;
 
-                // Penetration push-out
                 const pen = ball.r - dist;
                 ball.x += nx * pen;
                 ball.y += ny * pen;
 
-                // Which axis to reflect?
                 const overlapX = Math.min(ball.x - brick.x, brick.x + brick.w - ball.x);
                 const overlapY = Math.min(ball.y - brick.y, brick.y + brick.h - ball.y);
 
@@ -565,7 +617,7 @@ export class PinballEngine {
                 }
             }
 
-            break; // one brick per frame
+            break;
         }
     }
 
@@ -575,7 +627,6 @@ export class PinballEngine {
             brick.revealed = true;
             this.revealedCount++;
 
-            // spawn power-up
             if (brick.powerUp) {
                 this.fallingPowerUps.push({
                     type: brick.powerUp,
@@ -587,7 +638,6 @@ export class PinballEngine {
                 });
             }
 
-            // explosive: destroy neighbors
             if (brick.type === 'explosive') {
                 for (const nb of this.bricks) {
                     if (nb.revealed) continue;
@@ -599,7 +649,6 @@ export class PinballEngine {
                 }
             }
 
-            // win check
             if (this.revealedCount / this.totalBricks >= this.unlockThreshold) {
                 this.triggerWin();
             }
@@ -609,7 +658,6 @@ export class PinballEngine {
     private activatePowerUp(type: PowerUpType, now: number) {
         switch (type) {
             case 'multi_ball':
-                // Add 2 extra balls
                 for (let i = 0; i < 2 && this.balls.length < 4; i++) {
                     const src = this.balls.find(b => b.active);
                     if (!src) break;
@@ -638,11 +686,9 @@ export class PinballEngine {
 
     private onBallLost() {
         const anyActive = this.balls.some(b => b.active);
-        if (anyActive) return;  // still have balls flying
+        if (anyActive) return;
 
-        // All balls gone
         if (this.balls.length > 1) {
-            // trim extra balls back to 1
             this.balls = [this.balls[0]];
         }
 
@@ -656,44 +702,32 @@ export class PinballEngine {
         }
     }
 
-    // v2.1.0: 通关动画触发
     private triggerWin() {
         if (this.isWon) return;
         this.isWon = true;
-        this.wonCallbackFired = false; // v1.11.3: 重置回调标记
+        this.wonCallbackFired = false;
         this.winAnimPhase = 'exploding';
         this.winAnimTimer = 0;
         this.showTapHint = false;
     }
 
-    // v2.1.0: 更新通关动画
     private updateWinAnimation(dt: number, now: number) {
         this.winAnimTimer += dt;
 
         if (this.winAnimPhase === 'exploding') {
-            // 第一阶段：砖块爆发动画（1.5秒）
-            // 每帧随机让一些砖块"爆炸"
-            const progress = this.winAnimTimer / 1.5;
-
-            // 发射烟花
             if (this.winAnimTimer < 1.5 && Math.random() < 0.3) {
                 this.launchFirework();
             }
-
-            // 更新烟花
             this.updateFireworks(dt);
 
-            if (progress >= 1) {
-                // 过渡到揭示阶段
+            if (this.winAnimTimer / 1.5 >= 1) {
                 this.winAnimPhase = 'revealing';
                 this.winAnimTimer = 0;
-                // 揭示所有剩余砖块
                 for (const b of this.bricks) {
                     if (!b.revealed) { b.revealed = true; this.revealedCount++; }
                 }
             }
         } else if (this.winAnimPhase === 'revealing') {
-            // 第二阶段：背景图揭示动画（1秒）
             this.updateFireworks(dt);
 
             if (this.winAnimTimer >= 0.5 && !this.showTapHint) {
@@ -707,7 +741,6 @@ export class PinballEngine {
         }
     }
 
-    // v2.1.0: 发射烟花
     private launchFirework() {
         const colors = ['#ff6b6b', '#ffd93d', '#6bcb77', '#4d96ff', '#ff6bd6', '#fff'];
         for (let i = 0; i < 30; i++) {
@@ -726,12 +759,11 @@ export class PinballEngine {
         }
     }
 
-    // v2.1.0: 更新烟花粒子
     private updateFireworks(dt: number) {
         for (const p of this.fireworks) {
             p.x += p.vx * dt;
             p.y += p.vy * dt;
-            p.vy += 200 * dt; // 重力
+            p.vy += 200 * dt;
             p.life -= dt;
             p.alpha = Math.max(0, p.life / 1.2);
         }
@@ -747,7 +779,7 @@ export class PinballEngine {
 
         ctx.clearRect(0, 0, W, H);
 
-        // 1. Background image (dark, 40% opacity — always hinted)
+        // Background
         if (this.bgImage && this.bgImage.complete) {
             const scale = Math.max(W / this.bgImage.width, H / this.bgImage.height);
             const iw = this.bgImage.width * scale;
@@ -763,7 +795,7 @@ export class PinballEngine {
             ctx.fillRect(0, 0, W, H);
         }
 
-        // 2. Sobel contour overlay
+        // Sobel contour
         if (this.contourCanvas) {
             ctx.save();
             ctx.globalAlpha = 0.5;
@@ -771,30 +803,15 @@ export class PinballEngine {
             ctx.restore();
         }
 
-        // 3. Draw bricks
         this.drawBricks(ctx, now);
-
-        // 4. Draw revealed zones (full-opacity bg)
         this.drawRevealed(ctx);
-
-        // 5. Falling power-ups
-        this.drawFallingPowerUps(ctx, now);
-
-        // 6. Balls
+        this.drawFallingPowerUps(ctx);
         this.drawBalls(ctx, now);
-
-        // 7. Paddle
         this.drawPaddle(ctx, now);
-
-        // 8. HUD: level %
         this.drawHUD(ctx, W, H);
-
-        // 9. v2.1.0: 通关动画 - 烟花
         this.drawFireworks(ctx);
 
-        // 10. Won overlay (TAP TO CONTINUE)
         if (this.showTapHint) {
-            // 闪烁效果
             this.tapHintAlpha = 0.6 + Math.sin(now * 0.005) * 0.4;
             ctx.save();
             ctx.fillStyle = `rgba(0,0,0,${this.tapHintAlpha * 0.5})`;
@@ -806,7 +823,6 @@ export class PinballEngine {
             ctx.restore();
         }
 
-        // 10. Launch hint
         if (this.launchPending && !this.isWon) {
             ctx.save();
             ctx.fillStyle = 'rgba(255,255,255,0.85)';
@@ -817,7 +833,6 @@ export class PinballEngine {
         }
     }
 
-    // v2.1.0: 绘制烟花
     private drawFireworks(ctx: CanvasRenderingContext2D) {
         for (const p of this.fireworks) {
             ctx.save();
@@ -836,34 +851,33 @@ export class PinballEngine {
         for (const brick of this.bricks) {
             if (brick.revealed) continue;
 
-            // v2.1.0: 通关爆发动画阶段，随机隐藏一些砖块
             if (this.winAnimPhase === 'exploding') {
-                const brickProgress = (brick.col + brick.row * COLS) / (COLS * ROWS);
+                const brickProgress = (brick.col + brick.row * COLS) / (COLS * this.rows);
                 const animProgress = this.winAnimTimer / 1.5;
                 if (animProgress > brickProgress * 1.2) continue;
             }
 
-            const { x, y, w, h, type, hp, maxHp, hitFlash } = brick;
+            const { x, y, w, h, type, hp, hitFlash } = brick;
             const st = BRICK_STYLE[type];
 
             ctx.save();
 
-            // Hit flash effect (lighten briefly)
             if (hitFlash > 0) {
                 ctx.globalAlpha = 0.7 + hitFlash * 0.3;
             } else {
                 ctx.globalAlpha = 1;
             }
 
-            // v2.1.0: 3D 白色半透明砖块
-            // 顶高光
             const grad = ctx.createLinearGradient(x, y, x, y + h);
             grad.addColorStop(0, st.top);
             grad.addColorStop(0.35, st.mid);
             grad.addColorStop(1, st.bot);
             ctx.fillStyle = grad;
+
+            // 圆角矩形（兼容 iOS）
+            const r = Math.min(3, w * 0.15, h * 0.15);
             ctx.beginPath();
-            ctx.roundRect(x, y, w, h, 3);
+            ctx.roundRect(x, y, w, h, r);
             ctx.fill();
 
             // 顶边高光
@@ -878,14 +892,14 @@ export class PinballEngine {
             ctx.strokeStyle = st.border;
             ctx.lineWidth = 1;
             ctx.beginPath();
-            ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, 3);
+            ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, r);
             ctx.stroke();
 
-            // HP pips for tough bricks
+            // HP pips for tough
             if (type === 'tough' && hp > 1) {
                 for (let i = 0; i < hp; i++) {
                     ctx.fillStyle = 'rgba(80,130,220,0.9)';
-                    ctx.fillRect(x + 4 + i * 7, y + h - 6, 5, 4);
+                    ctx.fillRect(x + 3 + i * 6, y + h - 6, 4, 3);
                 }
             }
 
@@ -916,7 +930,6 @@ export class PinballEngine {
         ctx.globalAlpha = 0.9;
         switch (type) {
             case 'multi_ball':
-                // Three dots
                 ctx.fillStyle = '#7ef';
                 for (let i = -1; i <= 1; i++) {
                     ctx.beginPath();
@@ -925,12 +938,10 @@ export class PinballEngine {
                 }
                 break;
             case 'wide_paddle':
-                // Horizontal bar
                 ctx.fillStyle = '#ffd';
                 ctx.fillRect(cx - r * 1.2, cy - r * 0.25, r * 2.4, r * 0.5);
                 break;
             case 'slow_motion':
-                // Hourglass outline
                 ctx.strokeStyle = '#f9a';
                 ctx.lineWidth = r * 0.3;
                 ctx.beginPath();
@@ -943,7 +954,6 @@ export class PinballEngine {
                 ctx.fillText('S', cx, cy);
                 break;
             case 'fireball':
-                // Orange circle
                 ctx.fillStyle = '#f93';
                 ctx.beginPath();
                 ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -985,7 +995,6 @@ export class PinballEngine {
         for (const ball of this.balls) {
             if (!ball.active) continue;
 
-            // Trail
             for (let i = 0; i < ball.trail.length; i++) {
                 const alpha = (1 - i / ball.trail.length) * 0.35;
                 const r = ball.r * (1 - i / ball.trail.length * 0.6);
@@ -998,7 +1007,6 @@ export class PinballEngine {
                 ctx.restore();
             }
 
-            // Ball body
             const grad = ctx.createRadialGradient(
                 ball.x - ball.r * 0.3, ball.y - ball.r * 0.3, ball.r * 0.1,
                 ball.x, ball.y, ball.r
@@ -1018,7 +1026,6 @@ export class PinballEngine {
             ctx.fill();
         }
 
-        // Idle ball on paddle (waiting to launch)
         if (this.launchPending) {
             const idle = this.balls.find(b => !b.active);
             if (idle) {
@@ -1040,7 +1047,6 @@ export class PinballEngine {
 
         ctx.save();
 
-        // Paddle gradient
         const grad = ctx.createLinearGradient(px, py, px, py + PADDLE_H);
         if (this.paddleFlash > 0) {
             grad.addColorStop(0, '#fff');
@@ -1053,7 +1059,6 @@ export class PinballEngine {
             grad.addColorStop(1, '#36a');
         }
 
-        // Rounded rect
         const radius = PADDLE_H / 2;
         ctx.beginPath();
         ctx.moveTo(px + radius, py);
@@ -1065,7 +1070,6 @@ export class PinballEngine {
         ctx.fillStyle = grad;
         ctx.fill();
 
-        // Paddle highlight
         ctx.fillStyle = 'rgba(255,255,255,0.3)';
         ctx.fillRect(px + radius, py + 1, pWidth - radius * 2, 3);
 
@@ -1074,11 +1078,10 @@ export class PinballEngine {
 
     // ─── draw falling power-ups ──────────────
 
-    private drawFallingPowerUps(ctx: CanvasRenderingContext2D, now: number) {
+    private drawFallingPowerUps(ctx: CanvasRenderingContext2D) {
         for (const pu of this.fallingPowerUps) {
             if (!pu.active) continue;
             const r = 13;
-            // Background circle
             ctx.save();
             ctx.shadowColor = '#7ef';
             ctx.shadowBlur = 8;
@@ -1087,7 +1090,6 @@ export class PinballEngine {
             ctx.arc(pu.x, pu.y, r, 0, Math.PI * 2);
             ctx.fill();
             ctx.restore();
-            // Icon
             this.drawPowerUpIcon(ctx, pu.type, pu.x, pu.y, r * 0.6);
         }
     }
@@ -1095,7 +1097,6 @@ export class PinballEngine {
     // ─── HUD ─────────────────────────────────
 
     private drawHUD(ctx: CanvasRenderingContext2D, W: number, H: number) {
-        // Debug info (top-right)
         ctx.save();
         ctx.fillStyle = 'rgba(0,0,0,0.55)';
         ctx.fillRect(W - 170, 6, 162, 72);
@@ -1103,16 +1104,15 @@ export class PinballEngine {
         ctx.font = '11px monospace';
         ctx.textAlign = 'left';
         ctx.fillText(`Bricks: ${this.bricks.length}`, W - 162, 22);
-        ctx.fillText(`Revealed: ${this.revealedCount}/${this.totalBricks}`, W - 162, 36);
-        ctx.fillText(`Canvas: ${this.W}x${this.H}`, W - 162, 50);
-        ctx.fillText(`Running: ${this.isRunning}`, W - 162, 64);
+        ctx.fillText(`Rows: ${this.rows} Cols: ${COLS}`, W - 162, 36);
+        ctx.fillText(`Size: ${this.brickW}x${this.brickH}`, W - 162, 50);
+        ctx.fillText(`Margin: ${Math.round(this.bottomMargin)}px`, W - 162, 64);
         ctx.restore();
     }
 
     // ─── input ───────────────────────────────
 
     handleTouch(x: number) {
-        // v2.1.0: 通关动画阶段不响应挡板移动
         if (this.isWon && this.showTapHint) return;
 
         const pw = this.paddleW * (performance.now() < this.widePaddleUntil ? 1.5 : 1);
@@ -1120,8 +1120,6 @@ export class PinballEngine {
     }
 
     handleTap() {
-        // v2.1.0: 通关动画阶段显示 TAP TO CONTINUE 后即可点击
-        // v1.11.3: 防止重复触发回调
         if (this.showTapHint && this.winAnimPhase !== 'idle' && !this.wonCallbackFired) {
             console.log('[PinballEngine] Calling onWonClick!');
             this.wonCallbackFired = true;

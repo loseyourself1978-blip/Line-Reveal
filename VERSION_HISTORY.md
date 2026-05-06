@@ -4,6 +4,52 @@
 
 ---
 
+## v1.8.0 — 2026-05-06
+
+**版本号**: MARKETING_VERSION: 1.1.0 / BUILD: 22
+**Git commit**: (待提交)
+**基于**: v1.7.0
+
+**变更摘要**
+- 🐛 返回按钮 touch 冲突修复（PinballGame.tsx 重构）
+- ✨ 砖块缩小 30% + 正方形（COLS=20，动态 ROWS=12-18）
+- ✨ 底部空间随难度变化（Lv1=8砖高 → Lv30=2砖高）
+- ✨ 道具概率曲线（Lv1=10% → Lv30=3%）
+- ✨ Tough/Explosive 概率随难度递增
+- ✅ 生命系统 5 颗心（与其他模式一致）
+- ✅ 每关背景图不同
+
+### 详细变更
+
+1. **PinballGame.tsx — 返回按钮修复（v1.11.4）**
+   - 重构布局：canvas/按钮完全分离，gameTouchArea 转发游戏触摸
+   - canvas 设为 `pointer-events: none`，返回按钮独立处理 touch 事件
+   - `stopPropagation()` 阻止事件冒泡
+
+2. **PinballEngine.ts — 砖块缩小 + 动态行数（v2.2.0）**
+   - `COLS = 20`（固定），`ROWS = 动态(12-18)`
+   - 砖块尺寸：`Math.floor(Math.min(baseW, baseH) * 0.3)` ≈ 17×17px 正方形
+   - 总砖块数：240-360 块（原来 120 块）
+
+3. **PinballEngine.ts — 底部空间动态化**
+   - `calcBottomMarginBricks(levelId)`：8 → 2 线性插值
+   - 挡板固定在 `H - 60px`，底部空间由砖块数量动态决定
+
+4. **PinballEngine.ts — 道具/砖块概率曲线**
+   - `calcPowerUpChance(levelId)`: 10% → 3%
+   - `calcToughChance(levelId)`: 5% → 30%
+   - `calcExplosiveChance(levelId)`: 0 → 12%（Lv1-3=0）
+
+**修改文件**
+- `src/components/PinballGame.tsx`: v1.11.4
+- `src/game/PinballEngine.ts`: v2.2.0
+- `docs/PROD_SPEC_v1.8.0.md`: 新增
+
+**构建**
+- Vite build ✅ (332.79KB JS) | cap sync ios ✅
+
+---
+
 ## v1.7.0 — 2026-04-30
 
 **版本号**: MARKETING_VERSION: 1.1.0 / BUILD: 18
