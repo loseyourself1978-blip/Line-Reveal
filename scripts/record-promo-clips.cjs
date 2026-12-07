@@ -42,7 +42,7 @@ async function classic(b, img, name, hook){
 }
 (async()=>{
   const b=await chromium.launch();
-  const A='/assets/手机小游戏借鉴与设计 (8).png', B='/assets/手机小游戏借鉴与设计 (26).png', C='/assets/手机小游戏借鉴与设计 (55).png';
+  const A='/assets/art/22.jpg', B='/assets/art/07.jpg', C='/assets/art/31.jpg';
   const r1=await pinball(b,A,'pinball1','Who is under the mosaic? 👀');
   const r2=await classic(b,B,'classic1','Trap the slime boss… 😳');
   const r3=await pinball(b,C,'pinball2','1 ball → 40 balls 🤯');
