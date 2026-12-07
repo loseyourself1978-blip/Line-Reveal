@@ -11,14 +11,21 @@ import { useGame } from '../hooks/useGame';
 import { BG_IMAGE_POOL } from '../data/levels';
 import { audioManager } from '../game/AudioManager';
 import { t } from '../i18n';
+import { BALL_KINDS, pinballCleared, ballUnlocked, selectedBall, selectBall, pinballDesign, type BallKind } from '../game/pinballDesign';
+import { getShop } from '../monetization';
 
 interface PinballLevelSelectProps {
     onBack: () => void;
 }
 
 export function PinballLevelSelect({ onBack }: PinballLevelSelectProps) {
-    const { startPinballGame, currentPinballLevelId, setStatus } = useGame();
+    const { startPinballGame } = useGame();
     const [touchStartX, setTouchStartX] = useState<number | null>(null);
+    // v1.2: 关卡逐关解锁（VIP 全开）；选球
+    const vip = getShop().vip;
+    const cleared = pinballCleared();
+    const [ball, setBall] = useState<BallKind>(selectedBall(vip));
+    const locked = (id: number) => !vip && id > cleared + 1;
 
     // 背景图轮换：Pinball 关卡1-30 对应 BG_IMAGE_POOL 1-30
     const getBgForLevel = (levelId: number): string => {
@@ -27,6 +34,7 @@ export function PinballLevelSelect({ onBack }: PinballLevelSelectProps) {
     };
 
     const handleLevelClick = (levelId: number) => {
+        if (locked(levelId)) return;
         audioManager.triggerHaptic();
         startPinballGame(levelId);
         // startPinballGame 已经调用了 setStatus('playing')，游戏会立即启动
@@ -94,12 +102,33 @@ export function PinballLevelSelect({ onBack }: PinballLevelSelectProps) {
                 </div>
             </div>
 
+            {/* v1.2 选球（借鉴 BALL x PIT：过关解锁新球） */}
+            <div className="px-4 pt-4 max-w-md mx-auto">
+                <p className="text-[10px] font-black uppercase tracking-widest text-violet-500 mb-2">{t('Choose your ball')}</p>
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                    {BALL_KINDS.map(b => {
+                        const open = ballUnlocked(b.kind, vip);
+                        const on = ball === b.kind;
+                        return (
+                            <button key={b.kind} disabled={!open}
+                                onClick={() => { selectBall(b.kind); setBall(b.kind); audioManager.triggerHaptic(); }}
+                                className={`shrink-0 w-[84px] rounded-2xl p-2 text-center border-2 transition-transform active:scale-95 ${on ? 'bg-white border-violet-500 shadow-lg shadow-violet-200' : 'bg-white/70 border-transparent'} ${open ? '' : 'opacity-50'}`}>
+                                <div className="text-2xl leading-none" style={{ filter: open ? 'none' : 'grayscale(1)' }}>{open ? b.icon : '🔒'}</div>
+                                <div className="text-[10px] font-black text-violet-700 mt-1 leading-tight">{t(b.name)}</div>
+                                <div className="text-[9px] font-bold text-slate-400 leading-tight mt-0.5">{open ? t(b.desc) : `${t('Clear level')} ${b.unlockAt}`}</div>
+                            </button>
+                        );
+                    })}
+                </div>
+            </div>
+
             {/* 关卡网格 */}
             <div className="px-4 py-6 grid grid-cols-3 gap-3 max-w-md mx-auto">
                 {PINBALL_LEVELS.map(lvl => (
                     <button
                         key={lvl.levelId}
                         onClick={() => handleLevelClick(lvl.levelId)}
+                        disabled={locked(lvl.levelId)}
                         className="relative aspect-square rounded-2xl overflow-hidden border-2 border-slate-800 active:scale-95 transition-all flex flex-col items-center justify-center gap-1"
                         style={{
                             borderColor: lvl.levelId <= 5 ? '#22C55E' :
@@ -115,13 +144,19 @@ export function PinballLevelSelect({ onBack }: PinballLevelSelectProps) {
                             className="absolute inset-0 w-full h-full object-cover opacity-30"
                         />
                         <div className="absolute inset-0 bg-slate-950/60" />
+                        {locked(lvl.levelId) && <div className="absolute inset-0 z-20 bg-slate-950/70 flex items-center justify-center text-2xl">🔒</div>}
+                        {lvl.levelId % 5 === 0 && <div className="absolute top-1 right-1 z-10 text-[9px] font-black bg-orange-500 text-white rounded-full px-1.5">BOSS</div>}
+                        {lvl.levelId <= cleared && <div className="absolute top-1 left-1 z-10 text-xs">✅</div>}
 
                         {/* 关卡号 */}
                         <span className={`relative z-10 text-3xl font-black ${difficultyColor(lvl.levelId)}`}>
                             {lvl.levelId}
                         </span>
 
-                        {/* 难度标签 */}
+                        {/* 关卡形状名 */}
+                        <span className={`relative z-10 text-[9px] font-black uppercase tracking-wide ${difficultyColor(lvl.levelId)}`}>
+                            {t(pinballDesign(lvl.levelId).name)}
+                        </span>
                         <span className={`relative z-10 text-[8px] font-black uppercase tracking-widest ${difficultyColor(lvl.levelId)} opacity-70`}>
                             {difficultyLabel(lvl.levelId)}
                         </span>

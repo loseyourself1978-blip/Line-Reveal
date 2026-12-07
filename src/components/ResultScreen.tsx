@@ -5,6 +5,7 @@ import { LEVELS } from '../data/levels';
 import { PINBALL_LEVELS } from '../data/pinball-levels';
 import { BG_IMAGE_POOL, clipOverrideBg } from '../data/levels';
 import { t } from '../i18n';
+import { takeNewBall } from '../game/pinballDesign';
 import {
     subscribeShop, getShop, showRewarded, buy, consumeReviveToken, onLevelWon, priceOf,
     PRODUCT_LIVES, PRODUCT_VIP, type ShopState,
@@ -20,6 +21,7 @@ import {
 export function ResultScreen() {
     const { currentLevel, status, startGame, startPinballGame, retryWithBonus, playMode, currentLevelId, currentPinballLevelId, saveData, unlockedPercent, setStatus, setActiveTab, resetGame } = useGame();
     const [shop, setShop] = useState<ShopState>(getShop());
+    const [newBall] = useState(() => takeNewBall());
     const [busy, setBusy] = useState(false);
     const wonCounted = useRef(false);
 
@@ -108,6 +110,13 @@ export function ResultScreen() {
                     <div className="text-pink-500 text-xs font-black uppercase tracking-[0.3em] mb-1">{t('Victory')}</div>
                     <h2 className="text-5xl font-black text-violet-600 italic tracking-tighter">{t('UNVEILED!')}</h2>
                 </div>
+
+                {newBall && (
+                    <div className="mb-4 rounded-2xl bg-gradient-to-r from-amber-100 to-pink-100 p-3 animate-bounce">
+                        <div className="text-[10px] font-black uppercase tracking-widest text-pink-500">{t('New ball unlocked!')}</div>
+                        <div className="text-lg font-black text-violet-700">{newBall.icon} {t(newBall.name)}</div>
+                    </div>
+                )}
 
                 {!isPinball && (
                     <div className="flex justify-center gap-2 mb-5">

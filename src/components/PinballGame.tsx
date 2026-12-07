@@ -16,6 +16,9 @@ import { useGame } from '../hooks/useGame';
 import { BG_IMAGE_POOL, clipOverrideBg } from '../data/levels';
 import { LivesDisplay } from './LivesDisplay';
 import { t } from '../i18n';
+import { pinballDesign, selectedBall, markPinballCleared } from '../game/pinballDesign';
+import { seriesOf } from '../data/levels';
+import { getShop } from '../monetization';
 
 interface PinballGameProps {
     onBack: () => void;
@@ -42,6 +45,7 @@ export function PinballGame({ onBack }: PinballGameProps) {
     const [countdown, setCountdown] = useState(3);
     const [activePowerUps, setActivePowerUps] = useState<string[]>([]);
     const [liveSpirits, setLiveSpirits] = useState<FloatingSpirit[]>([]);
+    const [enemiesLeft, setEnemiesLeft] = useState(0);
 
     const gameEndedRef = useRef(false);
     const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -103,6 +107,9 @@ export function PinballGame({ onBack }: PinballGameProps) {
             perfectThreshold: levelCfg.perfectThreshold,
             initialSpeed: levelCfg.initialSpeed,
             spiritGuardRatio: levelCfg.spiritGuardRatio,
+            design: pinballDesign(currentPinballLevelId),
+            ballKind: selectedBall(getShop().vip),
+            theme: seriesOf(bgSrc) ?? 'Christmas',
 
             onBallLost: () => {
                 if (gameEndedRef.current) return;
@@ -128,6 +135,8 @@ export function PinballGame({ onBack }: PinballGameProps) {
                 if (gameEndedRef.current) return;
                 gameEndedRef.current = true;
                 setGameOver('won');
+                // v1.2: 记录通关，解锁新球
+                markPinballCleared(currentPinballLevelId);
                 // v1.5.1: 通关时增加生命（最多5命上限）
                 setEngineLives(prev => Math.min(prev + 1, 5));
                 endGame(true, percent, time);
@@ -204,6 +213,7 @@ export function PinballGame({ onBack }: PinballGameProps) {
         const interval = setInterval(() => {
             if (engineRef.current) {
                 setLiveSpirits(engineRef.current.liveSpirits);
+                setEnemiesLeft(engineRef.current.enemiesLeft);
                 setActivePowerUps(engineRef.current.activePowerUpList.map(p => p.type));
             }
         }, 500);
@@ -313,10 +323,10 @@ export function PinballGame({ onBack }: PinballGameProps) {
             )}
 
             {/* 精灵提示 */}
-            {liveSpirits.length > 0 && !gameOver && (
+            {enemiesLeft > 0 && !gameOver && (
                 <div className="absolute top-16 right-4 z-20 pointer-events-none">
-                    <div className="bg-orange-500/80 rounded-full px-2 py-0.5 text-white text-[10px] font-bold animate-pulse">
-                        ✨ SPIRIT ×{liveSpirits.length}
+                    <div className="bg-rose-500/85 rounded-full px-2.5 py-0.5 text-white text-[11px] font-black">
+                        👾 ×{enemiesLeft}
                     </div>
                 </div>
             )}

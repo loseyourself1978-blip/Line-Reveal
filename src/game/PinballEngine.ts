@@ -14,6 +14,15 @@
 import { generateBrickLayout, calcRevealedPercent, type BrickDef, type BrickType } from './BrickLayout';
 import { audioManager } from './AudioManager';
 import { ImpactStyle } from '@capacitor/haptics';
+import { pinballDesign, BALL_KINDS, type PinballDesign, type EnemyKind, type BallKind } from './pinballDesign';
+import { BigSpirit, SmallSpirit, type Spirit, type SpiritTheme } from './entities';
+
+/** v1.2 会动的敌人（hj 12-07）：有血量，被球打中掉血；不同敌人对球有不同影响 */
+export interface Enemy {
+    id: number; kind: EnemyKind; x: number; y: number; vx: number; vy: number; r: number;
+    hp: number; maxHp: number; flash: number; frozen: number; sprite: Spirit; t: number; summonT: number;
+}
+interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; color: string; }
 
 // ─── 类型定义 ───────────────────────────────────────────
 
@@ -87,6 +96,9 @@ export interface PinballEngineConfig {
     onGameLost?: () => void;
     onRevealUpdate?: (percent: number) => void;
     onSpiritReleased?: (spirit: FloatingSpirit) => void;
+    design?: PinballDesign;   // v1.2: 关卡形状 + 敌人
+    ballKind?: BallKind;      // v1.2: 玩家选的球
+    theme?: SpiritTheme;      // v1.2: 敌人造型跟图片主题走
 }
 
 // ─── 常量 ───────────────────────────────────────────────
@@ -186,11 +198,28 @@ export class PinballEngine {
     private trailDot: HTMLCanvasElement | null = null;
     private revealDirty = false;                               // recount revealed % once per frame, not per hit
 
+    // v1.2 关卡设计 / 敌人 / 球种 / 打击感
+    public design: PinballDesign;
+    public ballKind: BallKind;
+    private theme: SpiritTheme;
+    public enemies: Enemy[] = [];
+    private enemyId = 0;
+    private parts: Particle[] = [];
+    private bolts: { pts: Point[]; life: number }[] = [];
+    private shakeT = 0;
+    private enemyHintT = -99;
+    private comboN = 0;
+    private comboT = 0;
+    public kills = 0;
+
     constructor(config: PinballEngineConfig) {
         this.config = config;
         this.canvasW = config.canvasW;
         this.canvasH = config.canvasH;
         this.ballsRemaining = config.initialBalls;
+        this.design = config.design ?? pinballDesign(config.levelId);
+        this.ballKind = config.ballKind ?? 'normal';
+        this.theme = config.theme ?? 'Christmas';
 
         this.onBallLost = config.onBallLost;
         this.onGameWon = config.onGameWon;
@@ -309,6 +338,7 @@ export class PinballEngine {
     }
 
     private _indexBricks() {
+        this._applyDesign();
         this.brickGrid = new Array(this.gridW * this.gridH);
         for (const b of this.bricks) this.brickGrid[b.gridY * this.gridW + b.gridX] = b;
     }
@@ -526,6 +556,8 @@ export class PinballEngine {
 
         // v1.2 浮动文字
         this.floatTexts = this.floatTexts.filter(t => { t.life -= dt; t.y -= 30 * dt; return t.life > 0; });
+        this._updateEnemies(effectiveDt);
+        this._updateFx(dt);
 
         // 更新弹球
         this.balls.forEach(ball => {
@@ -556,8 +588,9 @@ export class PinballEngine {
             // 检测砖块碰撞
             this._checkBrickCollisions(ball);
 
-            // 检测精灵碰撞
+            // 检测精灵 / 敌人碰撞
             this._checkSpiritCollisions(ball);
+            this._checkEnemyCollisions(ball);
 
             // 检测挡板碰撞
             this._checkPaddleCollision(ball);
@@ -584,9 +617,13 @@ export class PinballEngine {
         if (this.revealDirty) {
             this.revealDirty = false;
             this._updateRevealedPercent();
-            if (this.revealedPercent >= this.config.unlockThreshold && !this.gameEnded) {
-                this._triggerWon();
-                return;
+        }
+        // v1.2 过关：揭开到目标 + 敌人全部打光
+        if (this.revealedPercent >= this.config.unlockThreshold && !this.gameEnded) {
+            if (this.enemies.length === 0) { this._triggerWon(); return; }
+            if (this.timeElapsed - this.enemyHintT > 4) {
+                this.enemyHintT = this.timeElapsed;
+                this.floatTexts.push({ x: this.canvasW / 2, y: this.brickAreaH * 0.5, text: 'DEFEAT ALL ENEMIES!', color: '#FCA5A5', life: 1.8, size: 24 });
             }
         }
         // 清理已失效的球，避免数组无限增长
@@ -650,7 +687,7 @@ export class PinballEngine {
             if (distSq >= ball.radius * ball.radius) continue;
 
             // v1.2: LV3+ 的球穿透非护盾砖（一路碾过去），LV4 每击还会爆炸
-            if (ball.tier >= 3 && brick.type !== 'shield') {
+            if ((ball.tier >= 3 || this.ballKind === 'pierce') && brick.type !== 'shield') {
                 this._hitBrick(brick, ball);
                 if (!brick.revealed) { brick.hp = 0; this._hitBrick(brick, ball); }
                 continue;
@@ -709,6 +746,20 @@ export class PinballEngine {
             }
             if (ball.tier >= MAX_TIER && brick.type !== 'explosive') {
                 this._explodeBrick(brick);
+            }
+            // v1.2 球种能力
+            if (this.ballKind === 'fire' && brick.type !== 'explosive' && Math.random() < 0.3) {
+                this._explodeBrick(brick);
+                this._burst((brick.gridX + 0.5) * this.brickW, (brick.gridY + 0.5) * this.brickH, '#FB923C', 8, 160);
+            } else if (this.ballKind === 'thunder' && Math.random() < 0.25) {
+                this._chainLightning(brick);
+            }
+            // 碎砖小碎片 + 连击
+            if (this.parts.length < 300) this._burst((brick.gridX + 0.5) * this.brickW, (brick.gridY + 0.5) * this.brickH, brick.color ?? '#C4B5FD', 3, 120);
+            this.comboN = this.comboT > 0 ? this.comboN + 1 : 1; this.comboT = 0.7;
+            if (this.comboN === 15 || this.comboN === 30 || this.comboN === 60 || this.comboN === 100) {
+                this.floatTexts.push({ x: this.canvasW / 2, y: this.brickAreaH * 0.75, text: `COMBO ×${this.comboN}!`, color: '#F472B6', life: 1.1, size: 22 + Math.min(18, this.comboN / 5) });
+                this.shakeT = Math.max(this.shakeT, 0.15);
             }
 
             // v1.2 perf: counted once per frame in _update (was a full recount + React update per hit)
@@ -822,6 +873,158 @@ export class PinballEngine {
         this.onSpiritReleased?.(spirit);
     }
 
+    // ─── v1.2 关卡形状 + 敌人 ─────────────────────────────
+
+    /** 套用关卡形状：设计图里的格子变成钢板（打不坏）；旧的「精灵砖」改成普通砖（敌人改由设计决定） */
+    private _applyDesign() {
+        if (this.enemies.length || !this.bricks.length) return;
+        for (const b of this.bricks) {
+            if (this.design.steel.has(b.gridY * this.gridW + b.gridX)) { b.type = 'shield'; b.hp = Infinity; }
+            else if (b.type === 'spirit_guard' || b.type === 'shield') { b.type = 'standard'; b.hp = 1; }
+        }
+        const areaW = this.canvasW, areaH = this.brickAreaH;
+        this.design.enemies.forEach((kind, i) => {
+            if (kind === 'boss') this._spawnEnemy('boss', areaW / 2, areaH * 0.28);
+            else {
+                const n = this.design.enemies.length;
+                const x = areaW * (0.15 + 0.7 * ((i + 0.5) / n)), y = areaH * (0.2 + 0.45 * ((i * 37) % 10) / 10);
+                this._spawnEnemy(kind, x, y);
+            }
+        });
+        if (this.design.hint || this.design.name) {
+            this.floatTexts.push({ x: this.canvasW / 2, y: this.brickAreaH * 0.55, text: this.design.name.toUpperCase(), color: '#FFFFFF', life: 2.2, size: 30 });
+            if (this.design.hint) this.floatTexts.push({ x: this.canvasW / 2, y: this.brickAreaH * 0.55 + 34, text: this.design.hint, color: '#FDE68A', life: 2.4, size: 20 });
+        }
+    }
+
+    private _spawnEnemy(kind: EnemyKind, x: number, y: number) {
+        const lvl = this.config.levelId;
+        const boss = kind === 'boss';
+        const hp = boss ? 24 + lvl * 2 : kind === 'guard' ? 6 + Math.floor(lvl / 6) : kind === 'slime' ? 3 + Math.floor(lvl / 8) : 4 + Math.floor(lvl / 7);
+        const spd = boss ? 55 + lvl * 1.5 : 45 + lvl * 2.2;
+        const a = Math.random() * Math.PI * 2;
+        const type = kind === 'shrink' ? 'butterfly' : kind === 'speed' ? 'scorpion' : kind === 'guard' ? 'spider' : 'basic';
+        const sprite: Spirit = boss ? new BigSpirit(x, y, this.theme, 0) : new SmallSpirit(x, y, type, this.theme);
+        this.enemies.push({
+            id: this.enemyId++, kind, x, y, vx: boss ? spd : Math.cos(a) * spd, vy: boss ? 0 : Math.sin(a) * spd * 0.6,
+            r: boss ? 34 : 17, hp, maxHp: hp, flash: 0, frozen: 0, sprite, t: Math.random() * 6, summonT: 5,
+        });
+    }
+
+    private _updateEnemies(dt: number) {
+        const bottom = this.brickAreaH * 0.92;
+        for (const e of this.enemies) {
+            e.t += dt; if (e.flash > 0) e.flash -= dt;
+            if (e.frozen > 0) { e.frozen -= dt; continue; }
+            e.x += e.vx * dt; e.y += e.vy * dt;
+            if (e.kind === 'boss') {
+                e.y = this.brickAreaH * 0.28 + Math.sin(e.t * 0.9) * this.brickAreaH * 0.08;
+                e.summonT -= dt;
+                if (e.summonT <= 0) {
+                    e.summonT = Math.max(4, 8 - this.config.levelId * 0.1);
+                    if (this.enemies.length < 7) {
+                        this._spawnEnemy('slime', e.x - 30, e.y + 30); this._spawnEnemy('slime', e.x + 30, e.y + 30);
+                        this._burst(e.x, e.y + 20, '#FDBA74', 16, 160);
+                        this.floatTexts.push({ x: e.x, y: e.y - e.r - 14, text: 'MINIONS!', color: '#FDBA74', life: 1, size: 20 });
+                    }
+                }
+            }
+            if (e.x < e.r) { e.x = e.r; e.vx = Math.abs(e.vx); }
+            if (e.x > this.canvasW - e.r) { e.x = this.canvasW - e.r; e.vx = -Math.abs(e.vx); }
+            if (e.y < e.r + 96) { e.y = e.r + 96; e.vy = Math.abs(e.vy); }
+            if (e.y > bottom - e.r) { e.y = bottom - e.r; e.vy = -Math.abs(e.vy); }
+        }
+    }
+
+    private _checkEnemyCollisions(ball: Ball) {
+        for (const e of this.enemies) {
+            if (e.hp <= 0) continue;
+            const dx = ball.pos.x - e.x, dy = ball.pos.y - e.y;
+            const d = Math.hypot(dx, dy), rr = ball.radius + e.r;
+            if (d >= rr) continue;
+            const nx = d > 0 ? dx / d : 0, ny = d > 0 ? dy / d : -1;
+            // 推出 + 反射
+            ball.pos.x = e.x + nx * (rr + 1); ball.pos.y = e.y + ny * (rr + 1);
+            const vn = ball.velocity.x * nx + ball.velocity.y * ny;
+            if (vn < 0) { ball.velocity.x -= 2 * vn * nx; ball.velocity.y -= 2 * vn * ny; }
+            // 盾牌兵：从下面打上来会被原路挡回去（LV3+ 和彗星球能破盾）
+            if (e.kind === 'guard' && ny > 0.35 && ball.tier < 3 && this.ballKind !== 'pierce') {
+                ball.velocity.y = Math.abs(ball.velocity.y) + 60;
+                this.floatTexts.push({ x: e.x, y: e.y - e.r - 10, text: 'BLOCKED!', color: '#93C5FD', life: 0.7, size: 18 });
+                this._burst(ball.pos.x, ball.pos.y, '#93C5FD', 6, 120);
+                audioManager.pinballTone('ding');
+                return;
+            }
+            const dmg = ball.tier + (this.ballKind === 'fire' || this.ballKind === 'pierce' ? 1 : 0);
+            e.hp -= dmg; e.flash = 0.12;
+            if (this.ballKind === 'ice') e.frozen = 2.2;
+            this.floatTexts.push({ x: e.x + (Math.random() - 0.5) * 20, y: e.y - e.r, text: `-${dmg}`, color: '#FFFFFF', life: 0.6, size: 16 + dmg * 3 });
+            this._burst(ball.pos.x, ball.pos.y, '#FFFFFF', 5, 140);
+            if (e.hp <= 0) { this._killEnemy(e); }
+            else if (e.kind === 'shrink' && ball.tier > 1) {
+                ball.tier -= 1; ball.radius = BALL_RADIUS + (ball.tier - 1) * 3;
+                this.floatTexts.push({ x: e.x, y: e.y + e.r + 18, text: 'SHRINK!', color: '#F0ABFC', life: 0.8, size: 18 });
+            } else if (e.kind === 'shrink') {
+                ball.radius = Math.max(5, BALL_RADIUS - 3);
+                this.floatTexts.push({ x: e.x, y: e.y + e.r + 18, text: 'SHRINK!', color: '#F0ABFC', life: 0.8, size: 18 });
+            } else if (e.kind === 'speed') {
+                const sp = Math.hypot(ball.velocity.x, ball.velocity.y), cap = this._currentSpeed() * 1.8;
+                const k = Math.min(cap, sp * 1.3) / (sp || 1);
+                ball.velocity.x *= k; ball.velocity.y *= k;
+                this.floatTexts.push({ x: e.x, y: e.y + e.r + 18, text: 'SPEED UP!', color: '#FDBA74', life: 0.8, size: 18 });
+            }
+            audioManager.pinballTone(ball.tier >= 3 ? 'thud' : 'pop', ball.tier);
+            this._tryHaptic(ImpactStyle.Light);
+            return;
+        }
+    }
+
+    private _killEnemy(e: Enemy) {
+        const boss = e.kind === 'boss';
+        this.kills++;
+        this._burst(e.x, e.y, e.sprite.color, boss ? 70 : 28, boss ? 420 : 260);
+        this._burst(e.x, e.y, '#FDE68A', boss ? 40 : 12, boss ? 360 : 200);
+        this.shakeT = Math.max(this.shakeT, boss ? 0.6 : 0.22);
+        this.floatTexts.push({ x: e.x, y: e.y, text: boss ? 'BOSS DOWN!' : 'KO!', color: boss ? '#FB923C' : '#FDE68A', life: boss ? 1.8 : 1, size: boss ? 40 : 26 });
+        audioManager.pinballTone('boom');
+        this._tryHaptic(boss ? ImpactStyle.Heavy : ImpactStyle.Medium);
+        // 被打倒的敌人身下的砖一起碎掉（奖励）
+        const gx = Math.floor(e.x / this.brickW), gy = Math.floor(e.y / this.brickH), rad = boss ? 3 : 1;
+        for (let y = gy - rad; y <= gy + rad; y++) for (let x = gx - rad; x <= gx + rad; x++) {
+            const b = x >= 0 && y >= 0 && x < this.gridW && y < this.gridH ? this.brickGrid[y * this.gridW + x] : undefined;
+            if (b && !b.revealed && b.type !== 'shield') { b.revealed = true; b.hp = 0; }
+        }
+        this.revealDirty = true;
+        this.enemies = this.enemies.filter(o => o !== e);
+        if (this.enemies.length === 0) this.floatTexts.push({ x: this.canvasW / 2, y: this.brickAreaH * 0.45, text: 'ALL CLEAR!', color: '#86EFAC', life: 1.4, size: 34 });
+    }
+
+    private _burst(x: number, y: number, color: string, n: number, sp: number) {
+        if (this.parts.length > 500) n = Math.min(n, 6);
+        for (let i = 0; i < n; i++) {
+            const a = Math.random() * Math.PI * 2, v = sp * (0.3 + Math.random() * 0.7);
+            const life = 0.4 + Math.random() * 0.5;
+            this.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60, life, max: life, size: 2 + Math.random() * 4, color });
+        }
+    }
+
+    /** 闪电球：从碎掉的砖跳到附近 3 块砖 */
+    private _chainLightning(from: BrickDef) {
+        const cands: BrickDef[] = [];
+        for (let y = from.gridY - 4; y <= from.gridY + 4; y++) for (let x = from.gridX - 4; x <= from.gridX + 4; x++) {
+            const b = x >= 0 && y >= 0 && x < this.gridW && y < this.gridH ? this.brickGrid[y * this.gridW + x] : undefined;
+            if (b && !b.revealed && b.type !== 'shield') cands.push(b);
+        }
+        const pts: Point[] = [{ x: (from.gridX + 0.5) * this.brickW, y: (from.gridY + 0.5) * this.brickH }];
+        for (let i = 0; i < 3 && cands.length; i++) {
+            const b = cands.splice(Math.floor(Math.random() * cands.length), 1)[0];
+            b.revealed = true; b.hp = 0;
+            pts.push({ x: (b.gridX + 0.5) * this.brickW, y: (b.gridY + 0.5) * this.brickH });
+        }
+        if (pts.length > 1) this.bolts.push({ pts, life: 0.18 });
+        this.revealDirty = true;
+    }
+
     // ─── 发球 ─────────────────────────────────────────────
 
     private _launchBall() {
@@ -839,6 +1042,64 @@ export class PinballEngine {
         return base * Math.pow(SPEED_SCALE_PER_CHAPTER, chapter);
     }
 
+    private _updateFx(dt: number) {
+        for (const p of this.parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 420 * dt; p.life -= dt; }
+        this.parts = this.parts.filter(p => p.life > 0);
+        this.bolts = this.bolts.filter(b => (b.life -= dt) > 0);
+        if (this.shakeT > 0) this.shakeT -= dt;
+        if (this.comboT > 0) this.comboT -= dt;
+    }
+
+    private _drawFx(ctx: CanvasRenderingContext2D) {
+        for (const p of this.parts) {
+            ctx.globalAlpha = Math.min(1, p.life / p.max * 1.6);
+            ctx.fillStyle = p.color;
+            ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+        }
+        ctx.globalAlpha = 1;
+        for (const b of this.bolts) {
+            ctx.save();
+            ctx.strokeStyle = '#EDE9FE'; ctx.shadowColor = '#A78BFA'; ctx.shadowBlur = 12; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.moveTo(b.pts[0].x, b.pts[0].y);
+            for (let i = 1; i < b.pts.length; i++) {
+                const a = b.pts[i - 1], c = b.pts[i];
+                ctx.lineTo((a.x + c.x) / 2 + (Math.random() - 0.5) * 14, (a.y + c.y) / 2 + (Math.random() - 0.5) * 14);
+                ctx.lineTo(c.x, c.y);
+            }
+            ctx.stroke(); ctx.restore();
+        }
+    }
+
+    private _drawEnemies(ctx: CanvasRenderingContext2D) {
+        for (const e of this.enemies) {
+            const sp = e.sprite;
+            sp.position.x = e.x; sp.position.y = e.y; sp.animState = e.t * 3;
+            ctx.save();
+            // 能力光环：缩小 = 粉紫，加速 = 橙色速度线，盾牌 = 蓝色盾
+            if (e.kind === 'shrink') {
+                ctx.strokeStyle = 'rgba(240,171,252,0.8)'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]);
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 6 + Math.sin(e.t * 5) * 2, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+            } else if (e.kind === 'speed') {
+                ctx.strokeStyle = 'rgba(251,146,60,0.9)'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+                const dir = e.vx >= 0 ? -1 : 1;
+                for (const dy of [-7, 0, 7]) { ctx.beginPath(); ctx.moveTo(e.x + dir * (e.r + 3), e.y + dy); ctx.lineTo(e.x + dir * (e.r + 14 + Math.random() * 4), e.y + dy); ctx.stroke(); }
+            }
+            sp.draw(ctx);
+            if (e.kind === 'guard') {
+                ctx.fillStyle = 'rgba(96,165,250,0.85)'; ctx.strokeStyle = '#DBEAFE'; ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.arc(e.x, e.y + 4, e.r + 7, 0.15 * Math.PI, 0.85 * Math.PI); ctx.arc(e.x, e.y + 4, e.r + 1, 0.85 * Math.PI, 0.15 * Math.PI, true); ctx.closePath(); ctx.fill(); ctx.stroke();
+            }
+            if (e.frozen > 0) { ctx.fillStyle = 'rgba(186,230,253,0.55)'; ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 3, 0, Math.PI * 2); ctx.fill(); }
+            if (e.flash > 0) { ctx.globalAlpha = e.flash / 0.12; ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; }
+            // 血条
+            const bw = e.kind === 'boss' ? 80 : 30, by = e.y - e.r - (e.kind === 'boss' ? 26 : 12);
+            ctx.fillStyle = 'rgba(15,23,42,0.7)'; ctx.fillRect(e.x - bw / 2 - 1, by - 1, bw + 2, 6);
+            ctx.fillStyle = e.hp / e.maxHp > 0.5 ? '#4ADE80' : e.hp / e.maxHp > 0.25 ? '#FACC15' : '#F87171';
+            ctx.fillRect(e.x - bw / 2, by, bw * Math.max(0, e.hp / e.maxHp), 4);
+            ctx.restore();
+        }
+    }
+
     // ─── 胜负触发 ────────────────────────────────────────
 
     private _triggerWon() {
@@ -848,7 +1109,13 @@ export class PinballEngine {
         const won = this.revealedPercent;
         audioManager.playPinballSFX('win');
         this._tryHaptic(ImpactStyle.Heavy);
-        this.floatTexts.push({ x: this.canvasW / 2, y: this.brickAreaH / 2, text: 'REVEAL!', color: '#FDE68A', life: 1.6, size: 44 });
+        this.floatTexts.push({ x: this.canvasW / 2, y: this.brickAreaH / 2, text: 'STAGE CLEAR!', color: '#FDE68A', life: 1.8, size: 40 });
+        const confetti = ['#F472B6', '#FDE68A', '#67E8F9', '#A78BFA', '#86EFAC', '#FFFFFF'];
+        for (let i = 0; i < 140; i++) {
+            const x = Math.random() * this.canvasW, life = 1.2 + Math.random() * 0.9;
+            this.parts.push({ x, y: -10 - Math.random() * 60, vx: (Math.random() - 0.5) * 120, vy: 120 + Math.random() * 260, life, max: life, size: 4 + Math.random() * 5, color: confetti[i % confetti.length] });
+        }
+        this.shakeT = 0.3;
         this.sweepDone = () => {
             this.running = false;
             this.onGameWon?.(won, this.timeElapsed);
@@ -870,6 +1137,7 @@ export class PinballEngine {
         }
         this.balls.forEach(b => { b.pos.x += b.velocity.x * dt; b.pos.y += b.velocity.y * dt; });
         this.floatTexts = this.floatTexts.filter(t => { t.life -= dt; t.y -= 30 * dt; return t.life > 0; });
+        this._updateFx(dt);
         if (this.sweepT >= PinballEngine.SWEEP_SEC + 0.6 && this.sweepDone) {
             const done = this.sweepDone; this.sweepDone = null; done();
         }
@@ -903,7 +1171,9 @@ export class PinballEngine {
         const H = this.canvasH;
 
         // 清空
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, W, H);
+        if (this.shakeT > 0) { const k = Math.min(10, this.shakeT * 28); ctx.setTransform(1, 0, 0, 1, (Math.random() - 0.5) * k, (Math.random() - 0.5) * k); }
 
         // 背景图（全画面模糊版）— v1.2 perf: blurred once into bgLayer, then one drawImage per frame
         if (this.bgImageLoaded && this.bgImage) {
@@ -973,8 +1243,9 @@ export class PinballEngine {
             ctx.restore();
         }
 
-        // 绘制精灵
+        // 绘制精灵 / 敌人
         this._drawSpirits(ctx);
+        this._drawEnemies(ctx);
 
         // 绘制弹球（含光痕）
         // v1.2 perf: with many balls, draw every 2nd/3rd trail point
@@ -985,6 +1256,7 @@ export class PinballEngine {
 
         // 绘制挡板
         this._drawPaddle(ctx);
+        this._drawFx(ctx);
 
         // v1.2 浮动文字 + 同屏球数
         ctx.save();
@@ -1065,6 +1337,18 @@ export class PinballEngine {
         const h = this.brickH - 1;
 
         ctx.save();
+        // v1.2 钢板：拉丝金属 + 铆钉，一看就知道打不坏
+        if (brick.type === 'shield') {
+            const g = ctx.createLinearGradient(x, y, x + w, y + h);
+            g.addColorStop(0, '#F1F5F9'); g.addColorStop(0.5, '#94A3B8'); g.addColorStop(1, '#475569');
+            ctx.fillStyle = g; ctx.fillRect(x, y, w + 1, h + 1);
+            ctx.strokeStyle = '#1E293B'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w, h);
+            ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fillRect(x + 1, y + 1, w - 1, 1.5);
+            ctx.fillStyle = '#334155';
+            ctx.beginPath(); ctx.arc(x + 3.5, y + 3.5, 1.3, 0, Math.PI * 2); ctx.arc(x + w - 3, y + h - 3, 1.3, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+            return;
+        }
         // v1.2 马赛克砖：用该格平均色，带立体倒角；特殊砖叠加颜色描边和光晕
         if (brick.color) {
             ctx.fillStyle = brick.color;
@@ -1111,9 +1395,6 @@ export class PinballEngine {
                 break;
             case 'explosive':
                 ctx.fillStyle = 'rgba(239,68,68,0.9)'; // 红色
-                break;
-            case 'shield':
-                ctx.fillStyle = 'rgba(148,163,184,0.85)'; // 灰色
                 break;
             case 'bonus':
                 ctx.fillStyle = 'rgba(250,204,21,0.9)'; // 金色
@@ -1175,7 +1456,7 @@ export class PinballEngine {
     }
 
     private _ballSprite(tier: number, radius: number): HTMLCanvasElement {
-        const key = tier + '_' + radius;
+        const key = this.ballKind + tier + '_' + radius;
         let sp = this.ballSprites.get(key);
         if (sp) return sp;
         const blur = 8 + tier * 4;
@@ -1184,7 +1465,8 @@ export class PinballEngine {
         sp = document.createElement('canvas'); sp.width = sp.height = size;
         const c = sp.getContext('2d')!;
         const cx = size / 2, cy = size / 2;
-        const col = TIER_COLORS[tier] ?? '#FDE68A';
+        const kindCol = BALL_KINDS.find(k => k.kind === this.ballKind)?.color ?? '#FDE68A';
+        const col = tier <= 1 ? kindCol : TIER_COLORS[tier] ?? '#FDE68A';
         const grad = c.createRadialGradient(cx - radius * 0.3, cy - radius * 0.3, 1, cx, cy, radius);
         grad.addColorStop(0, '#FFFFFF');
         grad.addColorStop(1, col);
@@ -1289,6 +1571,7 @@ export class PinballEngine {
     get timeLimit() { return this.config.timeLimit; }
     get activePowerUpList() { return [...this.activePowerUps]; }
     get liveSpirits() { return this.spirits.filter(s => s.alive); }
+    get enemiesLeft() { return this.enemies.length; }
     get isRunning() { return this.running; }
     get allBricks() { return this.bricks; }
     get brickCellSize() { return { w: this.brickW, h: this.brickH }; }
