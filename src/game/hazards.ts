@@ -69,13 +69,14 @@ export function drawHazards(ctx: CanvasRenderingContext2D, list: Hazard[], time:
         if (o.kind === 'steel') {
             // 拉丝金属板 + 铆钉 + 斜纹警示边
             const g = ctx.createLinearGradient(o.x, o.y, o.x + o.w, o.y + o.h);
-            g.addColorStop(0, '#E2E8F0'); g.addColorStop(0.45, '#94A3B8'); g.addColorStop(0.55, '#CBD5E1'); g.addColorStop(1, '#64748B');
+            // 蓝色钢板：在灰底 / 黑色剪影上都很显眼
+            g.addColorStop(0, '#BFDBFE'); g.addColorStop(0.45, '#3B82F6'); g.addColorStop(0.55, '#60A5FA'); g.addColorStop(1, '#1E40AF');
             ctx.shadowColor = 'rgba(15,23,42,0.45)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3;
             ctx.fillStyle = g;
             roundRect(ctx, o.x, o.y, o.w, o.h, 4); ctx.fill();
             ctx.shadowColor = 'transparent';
-            ctx.strokeStyle = '#334155'; ctx.lineWidth = 2; ctx.stroke();
-            ctx.fillStyle = '#475569';
+            ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2.5; ctx.stroke();
+            ctx.fillStyle = '#DBEAFE';
             const rivets = o.w > o.h ? [[6, o.h / 2], [o.w - 6, o.h / 2]] : [[o.w / 2, 6], [o.w / 2, o.h - 6]];
             for (const [rx, ry] of rivets) { ctx.beginPath(); ctx.arc(o.x + rx, o.y + ry, 2.5, 0, Math.PI * 2); ctx.fill(); }
         } else if (o.kind === 'bomb') {

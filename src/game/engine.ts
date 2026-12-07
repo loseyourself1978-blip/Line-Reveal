@@ -8,9 +8,17 @@ import { audioManager } from './AudioManager';
 import { placeHazards, drawHazards, inSteel, ITEM_LABEL, type Hazard, type HazardPlan, type Shot, type Steel } from './hazards';
 import { t } from '../i18n';
 
+/** /assets/art/NN.jpg → /assets/art/mask/NN.png（只有自带插画有遮罩） */
+export function maskFor(img: string): string | null {
+    const m = img.match(/\/assets\/art\/(\d+)\.jpg$/);
+    return m ? `/assets/art/mask/${m[1]}.png` : null;
+}
+
 export class GameEngine {
     private canvasRef: RefObject<HTMLCanvasElement | null>;
     private bgImage: HTMLImageElement | null = null;
+    /** v1.2: 人物遮罩（Vision 抠图，白 = 人物），迷雾里只显示灰底黑色剪影 */
+    private maskImage: HTMLImageElement | null = null;
     private ctx: CanvasRenderingContext2D | null = null;
     private bufferCanvas: HTMLCanvasElement;
     private bufferCtx: CanvasRenderingContext2D;
@@ -127,6 +135,13 @@ export class GameEngine {
         this.bossSkillT = this.bossSkillCd * 0.6; this.bossState = 'idle'; this.bossStunT = 0;
         this.bgImage = new Image();
         this.bgImage.src = new URL(config.bgImage, window.location.origin).href;
+        this.maskImage = null;
+        const maskSrc = maskFor(config.bgImage);
+        if (maskSrc) {
+            const m = new Image();
+            m.onload = () => { this.maskImage = m; this.fogCanvas = null; };
+            m.src = new URL(maskSrc, window.location.origin).href;
+        }
         this.bgImage.onload = () => { if (this.bgImage) this.prepareSilhouetteBackground(); };
         this.bgImage.onerror = () => { console.error('Failed to load level background:', config.bgImage); this.prepareSilhouetteBackground(); };
         this.resize();
@@ -745,13 +760,29 @@ export class GameEngine {
     /** v1.2 明亮的「磨砂玻璃」迷雾：模糊原图 + 白色柔光，人物轮廓隐约可见（替代纯黑迷雾） */
     private _getFog(width: number, height: number): HTMLCanvasElement | null {
         if (!this.bgImage || !this.bgImage.complete || this.bgImage.naturalWidth === 0) return null;
-        const key = `${width}x${height}:${this.bgImage.src}:${this.fogDensity}`;
+        const key = `${width}x${height}:${this.bgImage.src}:${this.fogDensity}:${this.maskImage ? 'm' : ''}`;
         if (this.fogCanvas && this.fogKey === key) return this.fogCanvas;
         const c = document.createElement('canvas');
         c.width = width; c.height = height;
         const g = c.getContext('2d')!;
         const scale = Math.max(width / this.bgImage.width, height / this.bgImage.height);
         const w = this.bgImage.width * scale, h = this.bgImage.height * scale;
+        if (this.maskImage) {
+            // hj 12-07：迷雾 = 灰色底 + 黑色人物剪影，形状一眼看清；揭开的地方才是真彩色
+            const bg = g.createLinearGradient(0, 0, 0, height);
+            bg.addColorStop(0, '#D6D9E0'); bg.addColorStop(1, '#BCC1CB');
+            g.fillStyle = bg; g.fillRect(0, 0, width, height);
+            // 遮罩是灰度图：先转成透明度（白 = 不透明）
+            const md = document.createElement('canvas'); md.width = width; md.height = height;
+            const mg = md.getContext('2d', { willReadFrequently: true })!;
+            mg.drawImage(this.maskImage, width / 2 - w / 2, height / 2 - h / 2, w, h);
+            const id = mg.getImageData(0, 0, width, height), d = id.data;
+            for (let i = 0; i < d.length; i += 4) { d[i + 3] = d[i]; d[i] = 0x1F; d[i + 1] = 0x24; d[i + 2] = 0x30; }
+            mg.putImageData(id, 0, 0);
+            g.drawImage(md, 0, 0);
+            this.fogCanvas = c; this.fogKey = key;
+            return c;
+        }
         g.fillStyle = '#F5F3FF'; g.fillRect(0, 0, width, height);
         g.filter = 'blur(22px) saturate(1.2)';
         g.drawImage(this.bgImage, width / 2 - w / 2, height / 2 - h / 2, w, h);

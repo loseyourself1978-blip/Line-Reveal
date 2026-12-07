@@ -16,6 +16,7 @@ import { audioManager } from './AudioManager';
 import { ImpactStyle } from '@capacitor/haptics';
 import { pinballDesign, BALL_KINDS, type PinballDesign, type EnemyKind, type BallKind } from './pinballDesign';
 import { BigSpirit, SmallSpirit, type Spirit, type SpiritTheme } from './entities';
+import { maskFor } from './engine';
 
 /** v1.2 会动的敌人（hj 12-07）：有血量，被球打中掉血；不同敌人对球有不同影响 */
 export interface Enemy {
@@ -252,6 +253,13 @@ export class PinballEngine {
         this.ctx = canvas.getContext('2d');
 
         // 加载背景图，完成后生成砖块布局
+        // v1.2（hj 12-07）：砖块按人物遮罩着色——灰底 + 黑色人物剪影，形状一眼看清
+        const maskSrc = maskFor(this.config.bgImageSrc);
+        if (maskSrc) {
+            const m = new Image();
+            m.onload = () => { this.maskImage = m; this._colorBricksFromMask(); };
+            m.src = maskSrc;
+        }
         this.bgImage = new Image();
         this.bgImage.onload = () => {
             console.log('[PinballEngine] ✅ bgImage loaded:', this.config.bgImageSrc);
@@ -266,6 +274,7 @@ export class PinballEngine {
             const imageData = offCtx.getImageData(c.sx, c.sy, c.sw, c.sh);
             this._generateBricks(imageData);
             this._indexBricks();
+            this._colorBricksFromMask();
         };
         this.bgImage.onerror = (e) => {
             console.error('[PinballEngine] ❌ bgImage failed to load:', this.config.bgImageSrc, e);
@@ -336,6 +345,25 @@ export class PinballEngine {
             // 人物脸通常在上部：偏上裁切
             this.imgCrop = { sx: 0, sy: (ih - sh) * 0.25, sw: iw, sh };
         }
+    }
+
+    private maskImage: HTMLImageElement | null = null;
+
+    /** 每格按遮罩覆盖率着色：人物 = 深色，背景 = 浅灰（图和遮罩都到了才做） */
+    private _colorBricksFromMask() {
+        if (!this.maskImage || !this.bgImage || !this.bricks.length) return;
+        const m = this.maskImage, k = m.width / this.bgImage.width, c = this.imgCrop;
+        const cv = document.createElement('canvas'); cv.width = this.gridW; cv.height = this.gridH;
+        const g = cv.getContext('2d', { willReadFrequently: true })!;
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(m, c.sx * k, c.sy * k, c.sw * k, c.sh * k, 0, 0, this.gridW, this.gridH);
+        const d = g.getImageData(0, 0, this.gridW, this.gridH).data;
+        for (const b of this.bricks) {
+            const v = d[(b.gridY * this.gridW + b.gridX) * 4] / 255; // 0 背景 … 1 人物
+            const l = Math.round(205 - v * 170 + ((b.gridX + b.gridY) % 2) * 6); // 轻微棋盘纹，看得出是一块块砖
+            b.color = `rgb(${l},${l + 2},${l + 8})`;
+        }
+        this.brickSnapFor = null; // 重画砖块层
     }
 
     private _indexBricks() {
@@ -1366,11 +1394,11 @@ export class PinballEngine {
         // v1.2 钢板：拉丝金属 + 铆钉，一看就知道打不坏
         if (brick.type === 'shield') {
             const g = ctx.createLinearGradient(x, y, x + w, y + h);
-            g.addColorStop(0, '#F1F5F9'); g.addColorStop(0.5, '#94A3B8'); g.addColorStop(1, '#475569');
+            g.addColorStop(0, '#BFDBFE'); g.addColorStop(0.5, '#3B82F6'); g.addColorStop(1, '#1E3A8A');
             ctx.fillStyle = g; ctx.fillRect(x, y, w + 1, h + 1);
-            ctx.strokeStyle = '#1E293B'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w, h);
+            ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 1.5; ctx.strokeRect(x + 0.75, y + 0.75, w - 0.5, h - 0.5);
             ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fillRect(x + 1, y + 1, w - 1, 1.5);
-            ctx.fillStyle = '#334155';
+            ctx.fillStyle = '#DBEAFE';
             ctx.beginPath(); ctx.arc(x + 3.5, y + 3.5, 1.3, 0, Math.PI * 2); ctx.arc(x + w - 3, y + h - 3, 1.3, 0, Math.PI * 2); ctx.fill();
             ctx.restore();
             return;
@@ -1397,7 +1425,11 @@ export class PinballEngine {
             }
             if (brick.type === 'tough' && brick.hp > 1) {
                 ctx.shadowBlur = 0;
-                ctx.fillStyle = '#fff';
+                ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(15,23,42,0.8)';
+                ctx.font = `bold ${Math.min(w, h) * 0.55}px system-ui`;
+                ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                ctx.strokeText(String(brick.hp), x + w / 2, y + h / 2);
+                ctx.fillStyle = '#FDE68A';
                 ctx.font = `bold ${Math.min(w, h) * 0.55}px system-ui`;
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
@@ -1451,7 +1483,7 @@ export class PinballEngine {
     private _brickBorderColor(type: BrickType): string {
         switch (type) {
             case 'standard': return 'rgba(167,139,250,0.6)';
-            case 'tough': return '#60A5FA';
+            case 'tough': return '#F59E0B'; // 琥珀色：和蓝色钢板区分开
             case 'spirit_guard': return '#FDBA74';
             case 'explosive': return '#FCA5A5';
             case 'shield': return '#CBD5E1';
