@@ -52,3 +52,8 @@ ios/App/capacitor.config.json
 
 # Tests
 tests/screenshots*/
+
+# build artifacts
+*.xcarchive/
+ios/App/build/
+build/SourcePackages/
