@@ -6,6 +6,11 @@ export class AudioManager {
     private drawSFX: HTMLAudioElement | null = null;
     private collisionSFX: HTMLAudioElement | null = null;
     private victorySFX: HTMLAudioElement | null = null;
+    // v1.2 perf: pinball SFX through Web Audio (new Audio() per brick hit stalls iOS when many balls fly)
+    private ac: AudioContext | null = null;
+    private bufs = new Map<string, AudioBuffer | null>();
+    private lastPlay = new Map<string, number>();
+    private live = 0;
 
     private constructor() {
         const getUrl = (s: string) => new URL(s, window.location.origin).href;
@@ -15,6 +20,52 @@ export class AudioManager {
         if (this.drawSFX) {
             this.drawSFX.loop = true;
         }
+        // iOS 只在 touchend/click 里允许启动 Web Audio
+        const unlock = () => { const ac = this.getAC(); if (ac && ac.state !== 'running') ac.resume().catch(() => {}); };
+        window.addEventListener('touchend', unlock, true);
+        window.addEventListener('click', unlock, true);
+    }
+
+    private getAC(): AudioContext | null {
+        if (this.ac) return this.ac;
+        try {
+            const C = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+            if (!C) return null;
+            this.ac = new C();
+        } catch { this.ac = null; }
+        return this.ac;
+    }
+
+    private loadBuf(src: string) {
+        const ac = this.getAC();
+        if (!ac || this.bufs.has(src)) return;
+        this.bufs.set(src, null);
+        fetch(new URL(src, window.location.origin).href)
+            .then(r => r.arrayBuffer())
+            .then(a => ac.decodeAudioData(a))
+            .then(b => { this.bufs.set(src, b); })
+            .catch(() => {});
+    }
+
+    /** 同一音效 60ms 内只播一次，同时最多 6 个，球再多也不会卡 */
+    private sfx(src: string, vol: number, minGapMs = 60) {
+        const ac = this.getAC();
+        if (!ac) return;
+        const now = performance.now();
+        if (now - (this.lastPlay.get(src) ?? -1e9) < minGapMs || this.live >= 6) return;
+        const buf = this.bufs.get(src);
+        if (!buf) { this.loadBuf(src); return; }
+        if (ac.state !== 'running') { ac.resume().catch(() => {}); return; }
+        this.lastPlay.set(src, now);
+        const node = ac.createBufferSource();
+        node.buffer = buf;
+        const g = ac.createGain();
+        g.gain.value = vol;
+        node.connect(g);
+        g.connect(ac.destination);
+        this.live++;
+        node.onended = () => { this.live--; };
+        node.start();
     }
 
     public static getInstance(): AudioManager {
@@ -173,12 +224,7 @@ export class AudioManager {
      * 复用已有音效文件（无专属文件时降级处理）
      */
     public playPinballSFX(type: 'paddle_hit' | 'brick_hit' | 'brick_crack' | 'explosion' | 'spirit_release' | 'spirit_hit' | 'bonus' | 'ball_lost' | 'win' | 'lose') {
-        const getUrl = (s: string) => new URL(s, window.location.origin).href;
-        const play = (src: string, vol = 0.6) => {
-            const a = new Audio(getUrl(src));
-            a.volume = vol;
-            a.play().catch(() => {});
-        };
+        const play = (src: string, vol = 0.6) => this.sfx(src, vol);
 
         switch (type) {
             case 'paddle_hit':
@@ -195,7 +241,7 @@ export class AudioManager {
                 this.triggerHaptic();
                 break;
             case 'spirit_release':
-                play('/assets/sfx_wow.mp3', 0.5);
+                play('/assets/sfx_match_success.mp3', 0.5);
                 break;
             case 'spirit_hit':
                 play('/assets/sfx_match_success.mp3', 0.6);
@@ -216,6 +262,7 @@ export class AudioManager {
     }
 
     public playPinballBGM() {
+        ['/assets/sfx_collision.mp3', '/assets/sfx_match_success.mp3'].forEach(s => this.loadBuf(s));
         // Pinball 使用相同的轻音乐背景，后续可替换为专属轨道
         this.playBGM('/assets/bgm_light1.mp3');
     }

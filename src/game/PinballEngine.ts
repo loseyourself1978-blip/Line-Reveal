@@ -149,6 +149,13 @@ export class PinballEngine {
     // 背景图
     private bgImage: HTMLImageElement | null = null;
     private bgImageLoaded = false;
+    // v1.2 perf: cached layers (iOS WKWebView canvas is slow with filters/shadows per frame)
+    private bgLayer: HTMLCanvasElement | null = null;
+    private brickLayer: HTMLCanvasElement | null = null;
+    private brickDirty = true;
+    private ballSprites = new Map<string, { c: HTMLCanvasElement; pad: number }>();
+    private trailDot: HTMLCanvasElement | null = null;
+    private lastHapticAt = 0;
     private offscreenCanvas: HTMLCanvasElement | null = null;
 
     // 渲染 Canvas
@@ -239,6 +246,7 @@ export class PinballEngine {
     private _generateBricks(imageData: ImageData) {
         const { levelId } = this.config;
         const spiritGuardRatio = this.config.spiritGuardRatio ?? (levelId < 6 ? 0 : 0.10);
+        this.brickDirty = true;
         this.bricks = generateBrickLayout(imageData, {
             levelId,
             fullCover: true,
@@ -256,7 +264,7 @@ export class PinballEngine {
     private _generateBricksFromColor() {
         console.log('[PinballEngine] Using fallback brick generation');
         const { levelId } = this.config;
-        this.bricks = [];
+        this.bricks = []; this.brickDirty = true;
         for (let gy = 0; gy < this.gridH; gy++) {
             for (let gx = 0; gx < this.gridW; gx++) {
                 // 跳过底部 2 行（留出发球区）
@@ -437,7 +445,7 @@ export class PinballEngine {
         const col = Math.round(this.paddle.x / this.brickW);
         this.bricks.forEach(b => {
             if (b.gridX === col && b.type !== 'shield' && !b.revealed) {
-                b.revealed = true;
+                b.revealed = true; this.brickDirty = true;
             }
         });
         this._updateRevealedPercent();
@@ -657,7 +665,7 @@ export class PinballEngine {
     private _hitBrick(brick: BrickDef, ball: Ball) {
         if (brick.type === 'shield') return; // Shield 不可消除
 
-        brick.hp -= 1;
+        brick.hp -= 1; this.brickDirty = true;
         audioManager.playPinballSFX('brick_hit');
 
         if (brick.hp <= 0) {
@@ -710,7 +718,7 @@ export class PinballEngine {
                 const neighbor = nb && !nb.revealed && nb.type !== 'shield' && nb.type !== 'empty' ? nb : undefined;
                 if (neighbor) {
                     neighbor.hp = 0;
-                    neighbor.revealed = true;
+                    neighbor.revealed = true; this.brickDirty = true;
                 }
             }
         }
@@ -847,7 +855,7 @@ export class PinballEngine {
         const r = (this.sweepT / PinballEngine.SWEEP_SEC) * maxR;
         for (const b of this.bricks) {
             if (b.revealed || b.type === 'empty') continue;
-            if (Math.hypot(b.gridX - cx, (b.gridY - cy) * 0.8) <= r) b.revealed = true;
+            if (Math.hypot(b.gridX - cx, (b.gridY - cy) * 0.8) <= r) { b.revealed = true; this.brickDirty = true; }
         }
         this.balls.forEach(b => { b.pos.x += b.velocity.x * dt; b.pos.y += b.velocity.y * dt; });
         this.floatTexts = this.floatTexts.filter(t => { t.life -= dt; t.y -= 30 * dt; return t.life > 0; });
@@ -886,45 +894,25 @@ export class PinballEngine {
         // 清空
         ctx.clearRect(0, 0, W, H);
 
-        // 背景图（全画面模糊版，保持原始比例，添加黑边）
+        // 背景图（模糊+压暗，只生成一次）
         if (this.bgImageLoaded && this.bgImage) {
-            ctx.save();
-            ctx.filter = 'blur(4px) brightness(0.35)';
-
-            // 计算 letterbox：保持原始宽高比
-            const imgW = this.bgImage.width;
-            const imgH = this.bgImage.height;
-            const canvasRatio = W / H;
-            const imgRatio = imgW / imgH;
-
-            let drawW: number, drawH: number, drawX: number, drawY: number;
-
-            if (imgRatio > canvasRatio) {
-                // 图片更宽，按宽度填充，两侧黑边
-                drawW = W;
-                drawH = W / imgRatio;
-                drawX = 0;
-                drawY = (H - drawH) / 2;
-            } else {
-                // 图片更高，按高度填充，上下黑边
-                drawH = H;
-                drawW = H * imgRatio;
-                drawX = (W - drawW) / 2;
-                drawY = 0;
-            }
-
-            // 先画黑边背景
-            ctx.fillStyle = '#0f172a';
-            ctx.fillRect(0, 0, W, H);
-
-            // 画图片（9参数版本：src sx,sy,sW,sH → dst dx,dy,dW,dH）
-            ctx.drawImage(this.bgImage, 0, 0, imgW, imgH, drawX, drawY, drawW, drawH);
-            ctx.filter = 'none';
-            ctx.restore();
+            if (!this.bgLayer || this.bgLayer.width !== W || this.bgLayer.height !== H) this.bgLayer = this._buildBgLayer(W, H);
+            ctx.drawImage(this.bgLayer, 0, 0);
         }
 
-        // 绘制砖块
-        this._drawBricks(ctx);
+        // 绘制砖块（缓存层，只有砖块变化时才重画）
+        if (!this.brickLayer || this.brickLayer.width !== W || this.brickLayer.height !== H) {
+            this.brickLayer = document.createElement('canvas');
+            this.brickLayer.width = W; this.brickLayer.height = H;
+            this.brickDirty = true;
+        }
+        if (this.brickDirty) {
+            const bctx = this.brickLayer.getContext('2d')!;
+            bctx.clearRect(0, 0, W, H);
+            this._drawBricks(bctx);
+            this.brickDirty = false;
+        }
+        ctx.drawImage(this.brickLayer, 0, 0);
 
         // 绘制 Ball Saver 护网
         if (this.ballSaverActive) {
@@ -1086,36 +1074,78 @@ export class PinballEngine {
         }
     }
 
+    private _buildBgLayer(W: number, H: number): HTMLCanvasElement {
+        const c = document.createElement('canvas');
+        c.width = W; c.height = H;
+        const g = c.getContext('2d')!;
+        const img = this.bgImage!;
+        const imgRatio = img.width / img.height;
+        let drawW: number, drawH: number, drawX: number, drawY: number;
+        if (imgRatio > W / H) { drawW = W; drawH = W / imgRatio; drawX = 0; drawY = (H - drawH) / 2; }
+        else { drawH = H; drawW = H * imgRatio; drawX = (W - drawW) / 2; drawY = 0; }
+        g.fillStyle = '#0f172a';
+        g.fillRect(0, 0, W, H);
+        const hasFilter = typeof (g as { filter?: unknown }).filter === 'string';
+        if (hasFilter) g.filter = 'blur(4px) brightness(0.35)';
+        g.drawImage(img, 0, 0, img.width, img.height, drawX, drawY, drawW, drawH);
+        if (hasFilter) g.filter = 'none';
+        else { g.fillStyle = 'rgba(15,23,42,0.65)'; g.fillRect(0, 0, W, H); }
+        return c;
+    }
+
+    private _ballSprite(ball: Ball) {
+        const r = Math.round(ball.radius * 2) / 2;
+        const key = `${ball.tier}_${r}`;
+        let s = this.ballSprites.get(key);
+        if (!s) {
+            const pad = 8 + ball.tier * 4;
+            const size = Math.ceil((r + pad) * 2);
+            const c = document.createElement('canvas');
+            c.width = size; c.height = size;
+            const g = c.getContext('2d')!;
+            const cx = size / 2;
+            const col = TIER_COLORS[ball.tier] ?? '#FDE68A';
+            const grad = g.createRadialGradient(cx - r * 0.3, cx - r * 0.3, 1, cx, cx, r);
+            grad.addColorStop(0, '#FFFFFF');
+            grad.addColorStop(1, col);
+            g.beginPath();
+            g.arc(cx, cx, r, 0, Math.PI * 2);
+            g.fillStyle = grad;
+            g.shadowColor = col;
+            g.shadowBlur = pad;
+            g.fill();
+            s = { c, pad: size / 2 };
+            this.ballSprites.set(key, s);
+        }
+        return s;
+    }
+
     private _drawBallTrail(ctx: CanvasRenderingContext2D, ball: Ball) {
         if (ball.trail.length < 2) return;
-        ctx.save();
-        for (let i = 1; i < ball.trail.length; i++) {
-            const alpha = i / ball.trail.length * 0.6;
-            const r = ball.radius * (i / ball.trail.length) * 0.8;
-            ctx.beginPath();
-            ctx.arc(ball.trail[i].x, ball.trail[i].y, r, 0, Math.PI * 2);
-            ctx.fillStyle = `rgba(255,255,180,${alpha})`;
-            ctx.fill();
+        if (!this.trailDot) {
+            const c = document.createElement('canvas');
+            c.width = c.height = 32;
+            const g = c.getContext('2d')!;
+            g.beginPath(); g.arc(16, 16, 15, 0, Math.PI * 2);
+            g.fillStyle = 'rgb(255,255,180)'; g.fill();
+            this.trailDot = c;
         }
-        ctx.restore();
+        const n = ball.trail.length;
+        // 球多时轨迹画得更稀
+        const step = this.balls.length > 12 ? 3 : 2;
+        for (let i = n - 1; i >= 1; i -= step) {
+            const k = i / n;
+            const r = ball.radius * k * 0.8;
+            if (r < 0.8) continue;
+            ctx.globalAlpha = k * 0.6;
+            ctx.drawImage(this.trailDot, ball.trail[i].x - r, ball.trail[i].y - r, r * 2, r * 2);
+        }
+        ctx.globalAlpha = 1;
     }
 
     private _drawBall(ctx: CanvasRenderingContext2D, ball: Ball) {
-        ctx.save();
-        const grad = ctx.createRadialGradient(
-            ball.pos.x - ball.radius * 0.3, ball.pos.y - ball.radius * 0.3, 1,
-            ball.pos.x, ball.pos.y, ball.radius
-        );
-        const col = TIER_COLORS[ball.tier] ?? '#FDE68A';
-        grad.addColorStop(0, '#FFFFFF');
-        grad.addColorStop(1, col);
-        ctx.beginPath();
-        ctx.arc(ball.pos.x, ball.pos.y, ball.radius, 0, Math.PI * 2);
-        ctx.fillStyle = grad;
-        ctx.shadowColor = col;
-        ctx.shadowBlur = 8 + ball.tier * 4;
-        ctx.fill();
-        ctx.restore();
+        const s = this._ballSprite(ball);
+        ctx.drawImage(s.c, ball.pos.x - s.pad, ball.pos.y - s.pad);
     }
 
     private _drawPaddle(ctx: CanvasRenderingContext2D) {
@@ -1189,6 +1219,9 @@ export class PinballEngine {
     // ─── Haptic ──────────────────────────────────────────
 
     private async _tryHaptic(style: ImpactStyle) {
+        const now = performance.now();
+        if (now - this.lastHapticAt < 90) return; // 球多时震动不要排队
+        this.lastHapticAt = now;
         try {
             await Haptics.impact({ style });
         } catch (_) { /* 模拟器/浏览器忽略 */ }
