@@ -2,6 +2,8 @@
 import sys
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 OUT=sys.argv[1] if len(sys.argv)>1 else '/tmp/store'
+IPAD=len(sys.argv)>2 and sys.argv[2]=='ipad'  # python3 compose-shots.py /tmp/store_ipad ipad  (raw from /tmp/shots_ipad)
+RAW='/tmp/shots_ipad' if IPAD else '/tmp/shots'
 CAP={
  'en-US':["Draw lines,\nclear the fog","Reveal the\nwhole picture!","Balls split\nup to ×40!","Collect 32\ncute artworks","Two ways\nto play"],
  'ja':["線を引いて\n霧を晴らそう","イラストを\nまるごと解放！","ボールが\n40個に分裂！","かわいいイラスト\n32枚を集めよう","2つの遊び方で\nたっぷり遊べる"],
@@ -10,7 +12,7 @@ CAP={
 }
 FI={'ja':0,'ko':1,'zh-Hant':3,'en-US':0}
 import os; os.makedirs(OUT,exist_ok=True)
-W,H=1290,2796
+W,H=(2064,2752) if IPAD else (1290,2796)
 def bg():
     top=(255,228,240); mid=(237,226,255); bot=(220,240,255)
     im=Image.new('RGB',(W,H)); d=ImageDraw.Draw(im)
@@ -23,8 +25,11 @@ for loc,caps in CAP.items():
     f=ImageFont.truetype('/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc',118,index=FI[loc])
     for n in range(1,6):
         im=BG.copy(); d=ImageDraw.Draw(im)
-        d.multiline_text((W//2,400),caps[n-1],font=f,fill=(124,58,237),anchor='mm',align='center',spacing=24,stroke_width=10,stroke_fill='white')
-        g=Image.open(f'/tmp/shots/{loc}_{n}.png').convert('RGB'); gw=1110; gh=int(g.height*gw/g.width); g=g.resize((gw,gh),Image.LANCZOS)
+        d.multiline_text((W//2,300 if IPAD else 400),caps[n-1].replace(chr(10),' ') if IPAD else caps[n-1],font=f,fill=(124,58,237),anchor='mm',align='center',spacing=24,stroke_width=10,stroke_fill='white')
+        g=Image.open(f'{RAW}/{loc}_{n}.png').convert('RGB')
+        if IPAD: gh=H-560-60; gw=int(g.width*gh/g.height)
+        else: gw=1110; gh=int(g.height*gw/g.width)
+        g=g.resize((gw,gh),Image.LANCZOS)
         x=(W-gw)//2; y=H-gh-50
         sh=Image.new('L',(W,H),0); ImageDraw.Draw(sh).rounded_rectangle([x,y+20,x+gw,y+gh+20],60,fill=110); sh=sh.filter(ImageFilter.GaussianBlur(30))
         im.paste((150,110,220),(0,0),sh)
