@@ -15,7 +15,7 @@
 import { Capacitor } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 import { NativePurchases, PURCHASE_TYPE } from '@capgo/native-purchases';
-import { AdMob } from '@capacitor-community/admob';
+import { AdMob, AdmobConsentStatus } from '@capacitor-community/admob';
 
 export const PRODUCT_VIP = 'com.linereveal.game.vip';
 export const PRODUCT_NO_ADS = 'com.linereveal.game.noads';
@@ -79,6 +79,11 @@ export async function initMonetization() {
     await refreshEntitlements();
 
     try {
+        // GDPR / UMP 同意表单（欧洲等地区需要；Google 要求在 ATT 之前）
+        try {
+            const info = await AdMob.requestConsentInfo();
+            if (info.isConsentFormAvailable && info.status === AdmobConsentStatus.REQUIRED) await AdMob.showConsentForm();
+        } catch (e) { console.warn('[ads] consent failed', e); }
         // ATT 授权弹窗（拒绝也照常出非个性化广告）
         try {
             const { status } = await AdMob.trackingAuthorizationStatus();
