@@ -190,13 +190,13 @@ export function GalleryPage({ onBack, isEmbedded }: { onBack: () => void, isEmbe
 
     return (
         <div
-            className={`${isEmbedded ? 'absolute' : 'fixed'} inset-0 bg-slate-950 text-white p-6 pb-safe overflow-y-auto z-50 animate-in fade-in slide-in-from-bottom-4 pt-[60px]`}
+            className={`${isEmbedded ? 'absolute' : 'fixed'} inset-0 bg-gradient-to-b from-pink-100 via-violet-100 to-sky-100 text-violet-900 p-6 pb-safe overflow-y-auto z-50 animate-in fade-in slide-in-from-bottom-4 pt-[60px]`}
             onTouchStart={handleTouchStart}
             onTouchEnd={handleTouchEnd}
         >
             <header className="flex items-center justify-between mb-8">
                 <div className="flex items-center gap-4">
-                    <button onClick={onBack} className="p-2 bg-slate-900 rounded-full border border-slate-800">
+                    <button onClick={onBack} className="p-2 bg-white text-violet-600 rounded-full shadow border border-violet-100">
                         <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
                         </svg>
@@ -217,7 +217,7 @@ export function GalleryPage({ onBack, isEmbedded }: { onBack: () => void, isEmbe
                             if (selectMode) setSelectedBatch([]);
                             setSelectMode(!selectMode);
                         }}
-                        className={`text-xs font-black uppercase py-2 px-3 rounded-xl transition-colors ${selectMode ? 'bg-yellow-400 text-slate-950' : 'bg-slate-800 text-white'}`}
+                        className={`text-xs font-black uppercase py-2 px-3 rounded-xl transition-colors ${selectMode ? 'bg-yellow-400 text-slate-950' : 'bg-violet-100 text-white'}`}
                     >
                         {selectMode ? 'Cancel' : 'Select'}
                     </button>
@@ -230,7 +230,7 @@ export function GalleryPage({ onBack, isEmbedded }: { onBack: () => void, isEmbe
                     <button
                         key={cat}
                         onClick={() => setFilter(cat)}
-                        className={`px-5 py-2 rounded-full font-bold text-sm whitespace-nowrap transition-all ${filter === cat ? 'bg-yellow-400 text-slate-950' : 'bg-slate-900 text-slate-400'}`}
+                        className={`px-5 py-2 rounded-full font-bold text-sm whitespace-nowrap transition-all ${filter === cat ? 'bg-pink-500 text-white' : 'bg-white text-violet-500'}`}
                     >
                         {cat.toUpperCase()}
                     </button>
@@ -256,7 +256,7 @@ export function GalleryPage({ onBack, isEmbedded }: { onBack: () => void, isEmbe
                         <div
                             key={i}
                             onClick={() => selectMode ? toggleBatchSelection(img) : setSelectedImage(img)}
-                            className={`aspect-[3/4] rounded-2xl overflow-hidden bg-slate-900 border-2 relative group active:scale-95 transition-all ${isSelected ? 'border-yellow-400 scale-[0.98]' : 'border-slate-800'}`}
+                            className={`aspect-[3/4] rounded-2xl overflow-hidden bg-violet-100 border-2 relative group active:scale-95 transition-all ${isSelected ? 'border-yellow-400 scale-[0.98]' : 'border-violet-100'}`}
                         >
                             <img src={img} alt="Art" className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity" />
                             <div className="absolute inset-x-0 bottom-0 p-3 bg-gradient-to-t from-black/80 to-transparent text-center">
@@ -283,7 +283,7 @@ export function GalleryPage({ onBack, isEmbedded }: { onBack: () => void, isEmbe
 
             {/* Batch Action Bar */}
             {selectMode && (
-                <div className="fixed bottom-24 left-1/2 -translate-x-1/2 w-[90%] max-w-sm bg-slate-800/90 backdrop-blur-xl border border-slate-700 p-4 rounded-3xl z-40 flex items-center justify-between shadow-2xl animate-in slide-in-from-bottom-5">
+                <div className="fixed bottom-24 left-1/2 -translate-x-1/2 w-[90%] max-w-sm bg-slate-800/90 backdrop-blur-xl border border-violet-200 p-4 rounded-3xl z-40 flex items-center justify-between shadow-2xl animate-in slide-in-from-bottom-5">
                     <span className="font-bold ml-2">{selectedBatch.length} Selected</span>
                     <button
                         onClick={handleBatchSave}
@@ -322,15 +322,15 @@ export function GalleryPage({ onBack, isEmbedded }: { onBack: () => void, isEmbe
                         />
                     </div>
 
-                    <div className="bg-slate-900 p-6 md:p-8 rounded-[40px] border border-slate-800 space-y-4 md:space-y-6 shrink-0 z-10">
+                    <div className="bg-white p-6 md:p-8 rounded-[40px] border border-violet-100 space-y-4 md:space-y-6 shrink-0 z-10">
                         <div className="text-center">
                             <h2 className="text-2xl font-black mb-1">THE HIDDEN GRACE</h2>
-                            <p className="text-slate-400 text-sm">Category: Portrait Art • Chapter 2</p>
+                            <p className="text-slate-500 text-sm">Category: Portrait Art • Chapter 2</p>
                         </div>
 
                         <button
                             onClick={() => setPreviewMode('lockscreen')}
-                            className="w-full bg-slate-800 text-white p-4 rounded-2xl font-black text-center"
+                            className="w-full bg-violet-100 text-violet-700 p-4 rounded-2xl font-black text-center"
                         >
                             {t('WALLPAPER PREVIEW')}
                         </button>

@@ -34,12 +34,12 @@ export function SettingsPage({ onBack, isEmbedded }: { onBack: () => void, isEmb
 
     return (
         <div
-            className={`${isEmbedded ? 'absolute' : 'fixed'} inset-0 bg-slate-900 text-white p-6 overflow-y-auto z-50 animate-in fade-in slide-in-from-bottom-4 pt-[60px] pb-32`}
+            className={`${isEmbedded ? 'absolute' : 'fixed'} inset-0 bg-white text-violet-900 p-6 overflow-y-auto z-50 animate-in fade-in slide-in-from-bottom-4 pt-[60px] pb-32`}
             onTouchStart={handleTouchStart}
             onTouchEnd={handleTouchEnd}
         >
             <header className="flex items-center gap-4 mb-8">
-                <button onClick={onBack} className="p-2 bg-slate-800 rounded-full">
+                <button onClick={onBack} className="p-2 bg-violet-100 rounded-full">
                     <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
                     </svg>
@@ -52,7 +52,7 @@ export function SettingsPage({ onBack, isEmbedded }: { onBack: () => void, isEmb
                 {/* Audio & Haptics */}
                 <div className="space-y-4">
                     <h2 className="text-xs font-black text-slate-500 uppercase tracking-widest ml-4">{t('Audio & Feedback')}</h2>
-                    <div className="bg-slate-800/50 rounded-[32px] border border-slate-700/50 p-6 space-y-6">
+                    <div className="bg-violet-50 rounded-[32px] border border-violet-200/50 p-6 space-y-6">
                         <div className="flex items-center justify-between">
                             <span className="font-bold">{t('Background Music')}</span>
                             <button
@@ -86,10 +86,10 @@ export function SettingsPage({ onBack, isEmbedded }: { onBack: () => void, isEmb
                 {/* Game Mechanics */}
                 <div className="space-y-4">
                     <h2 className="text-xs font-black text-slate-500 uppercase tracking-widest ml-4">{t('Game Mechanics (Classic)')}</h2>
-                    <div className="bg-slate-800/50 rounded-[32px] border border-slate-700/50 p-8 space-y-10">
+                    <div className="bg-violet-50 rounded-[32px] border border-violet-200/50 p-8 space-y-10">
                         <div>
                             <div className="flex justify-between items-end mb-4">
-                                <label className="text-sm font-bold text-white uppercase tracking-tight">{t('Spirit Speed')}</label>
+                                <label className="text-sm font-bold text-violet-900 uppercase tracking-tight">{t('Spirit Speed')}</label>
                                 <span className="text-xs font-black text-yellow-400">LEVEL {settings.spiritSpeed}</span>
                             </div>
                             <div className="grid grid-cols-3 gap-2">
@@ -97,7 +97,7 @@ export function SettingsPage({ onBack, isEmbedded }: { onBack: () => void, isEmb
                                     <button
                                         key={v}
                                         onClick={() => updateSettings({ spiritSpeed: v as any })}
-                                        className={`py-3 rounded-2xl font-black text-xs transition-all ${settings.spiritSpeed === v ? 'bg-yellow-400 text-slate-950 shadow-lg shadow-yellow-400/20' : 'bg-slate-900 text-slate-500'}`}
+                                        className={`py-3 rounded-2xl font-black text-xs transition-all ${settings.spiritSpeed === v ? 'bg-yellow-400 text-slate-950 shadow-lg shadow-yellow-400/20' : 'bg-white text-slate-500'}`}
                                     >
                                         {v === 1 ? 'SLOW' : v === 2 ? 'NORMAL' : 'FAST'}
                                     </button>
@@ -107,7 +107,7 @@ export function SettingsPage({ onBack, isEmbedded }: { onBack: () => void, isEmb
 
                         <div>
                             <div className="flex justify-between items-end mb-4">
-                                <label className="text-sm font-bold text-white uppercase tracking-tight">{t('Fog Density')}</label>
+                                <label className="text-sm font-bold text-violet-900 uppercase tracking-tight">{t('Fog Density')}</label>
                                 <span className="text-xs font-black text-blue-400">LEVEL {settings.fogDensity}</span>
                             </div>
                             <div className="grid grid-cols-3 gap-2">
@@ -115,7 +115,7 @@ export function SettingsPage({ onBack, isEmbedded }: { onBack: () => void, isEmb
                                     <button
                                         key={v}
                                         onClick={() => updateSettings({ fogDensity: v as any })}
-                                        className={`py-3 rounded-2xl font-black text-xs transition-all ${settings.fogDensity === v ? 'bg-blue-500 text-white shadow-lg shadow-blue-500/20' : 'bg-slate-900 text-slate-500'}`}
+                                        className={`py-3 rounded-2xl font-black text-xs transition-all ${settings.fogDensity === v ? 'bg-blue-500 text-violet-900 shadow-lg shadow-blue-500/20' : 'bg-white text-slate-500'}`}
                                     >
                                         {v === 1 ? 'LOW' : v === 2 ? 'MID' : 'HIGH'}
                                     </button>
@@ -128,7 +128,7 @@ export function SettingsPage({ onBack, isEmbedded }: { onBack: () => void, isEmb
                 {/* Line Visuals */}
                 <div className="space-y-4">
                     <h2 className="text-xs font-black text-slate-500 uppercase tracking-widest ml-4">{t('Visuals')}</h2>
-                    <div className="bg-slate-800/50 rounded-[32px] border border-slate-700/50 p-8 space-y-10">
+                    <div className="bg-violet-50 rounded-[32px] border border-violet-200/50 p-8 space-y-10">
                         <div>
                             <span className="block text-sm font-bold mb-4 uppercase tracking-tight">{t('Line Color')}</span>
                             <div className="flex gap-4">
@@ -148,7 +148,7 @@ export function SettingsPage({ onBack, isEmbedded }: { onBack: () => void, isEmb
                                 type="range" min="2" max="12" step="1"
                                 value={settings.lineWeight}
                                 onChange={(e) => updateSettings({ lineWeight: Number(e.target.value) })}
-                                className="w-full h-2 bg-slate-900 rounded-full appearance-none cursor-pointer accent-yellow-400"
+                                className="w-full h-2 bg-white rounded-full appearance-none cursor-pointer accent-yellow-400"
                             />
                         </div>
                     </div>
@@ -202,7 +202,7 @@ function ShopSection() {
             <button disabled={busy} onClick={() => run(() => buy(PRODUCT_LIVES))} className={`${item} bg-white text-pink-600`}>
                 <span>❤ {t('10 revives')} ({shop.reviveTokens})</span><span>{priceOf(PRODUCT_LIVES, '$0.99')}</span>
             </button>
-            <button disabled={busy} onClick={() => run(restorePurchases)} className="w-full p-3 text-xs font-bold uppercase tracking-widest text-slate-400">
+            <button disabled={busy} onClick={() => run(restorePurchases)} className="w-full p-3 text-xs font-bold uppercase tracking-widest text-slate-500">
                 {t('Restore Purchases')}
             </button>
         </div>

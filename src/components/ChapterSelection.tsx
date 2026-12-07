@@ -39,12 +39,12 @@ export function ChapterSelection({ onBack, isEmbedded }: { onBack: () => void, i
     if (selectedChapterId === null) {
         return (
             <div
-                className={`${isEmbedded ? 'absolute' : 'fixed'} inset-0 bg-slate-950 text-white p-6 overflow-y-auto z-50 animate-in fade-in slide-in-from-bottom-4 pt-[60px] pb-32`}
+                className={`${isEmbedded ? 'absolute' : 'fixed'} inset-0 bg-gradient-to-b from-pink-100 via-violet-100 to-sky-100 text-violet-900 p-6 overflow-y-auto z-50 animate-in fade-in slide-in-from-bottom-4 pt-[60px] pb-32`}
                 onTouchStart={handleTouchStart}
                 onTouchEnd={handleTouchEnd}
             >
                 <header className="flex items-center gap-4 mb-10">
-                    <button onClick={onBack} className="p-2 bg-slate-900 rounded-full border border-slate-800">
+                    <button onClick={onBack} className="p-2 bg-white text-violet-600 rounded-full shadow border border-slate-800">
                         <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
                         </svg>
@@ -68,7 +68,7 @@ export function ChapterSelection({ onBack, isEmbedded }: { onBack: () => void, i
                                 <img src={ch.icon} alt={ch.title} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110" />
                                 <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/40 to-transparent" />
 
-                                <div className="absolute inset-x-0 bottom-0 p-6 text-left">
+                                <div className="absolute inset-x-0 bottom-0 p-6 text-left text-white">
                                     <span className="text-[10px] font-bold text-yellow-400 uppercase tracking-[0.2em] mb-1 block">Chapter {ch.id}</span>
                                     <h2 className="text-2xl font-black leading-none mb-2">{ch.title}</h2>
                                     <div className="flex items-center justify-between">
@@ -101,13 +101,13 @@ export function ChapterSelection({ onBack, isEmbedded }: { onBack: () => void, i
 
     return (
         <div
-            className={`${isEmbedded ? 'absolute' : 'fixed'} inset-0 bg-slate-950 text-white p-6 overflow-y-auto z-50 animate-in fade-in pt-[60px] pb-32`}
+            className={`${isEmbedded ? 'absolute' : 'fixed'} inset-0 bg-gradient-to-b from-pink-100 via-violet-100 to-sky-100 text-violet-900 p-6 overflow-y-auto z-50 animate-in fade-in pt-[60px] pb-32`}
             onTouchStart={handleTouchStart}
             onTouchEnd={handleTouchEnd}
         >
             <header className="flex items-center justify-between mb-8">
                 <div className="flex items-center gap-4">
-                    <button onClick={() => setSelectedChapterId(null)} className="p-2 bg-slate-900 rounded-full border border-slate-800">
+                    <button onClick={() => setSelectedChapterId(null)} className="p-2 bg-white text-violet-600 rounded-full shadow border border-slate-800">
                         <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
                         </svg>
@@ -128,11 +128,11 @@ export function ChapterSelection({ onBack, isEmbedded }: { onBack: () => void, i
                         <button
                             key={lvl.id}
                             onClick={() => handleLevelClick(lvl.id)}
-                            className={`relative aspect-[4/5] rounded-3xl overflow-hidden border-2 transition-all active:scale-95 ${isUnlocked ? 'border-slate-800 bg-slate-900' : 'border-slate-900 bg-slate-950 opacity-50'
+                            className={`relative aspect-[4/5] rounded-3xl overflow-hidden border-2 transition-all active:scale-95 ${isUnlocked ? 'border-pink-300 bg-white shadow-lg shadow-pink-100' : 'border-violet-100 bg-white/50 opacity-60'
                                 }`}
                         >
                             <div className="absolute inset-0 flex flex-col items-center justify-center p-4">
-                                <span className={`text-4xl font-black mb-2 ${isUnlocked ? 'text-white' : 'text-slate-800'}`}>
+                                <span className={`text-4xl font-black mb-2 ${isUnlocked ? 'text-pink-500' : 'text-violet-300'}`}>
                                     {lvl.id}
                                 </span>
 

@@ -60,7 +60,7 @@ export function PinballLevelSelect({ onBack }: PinballLevelSelectProps) {
 
     return (
         <div
-            className="absolute inset-0 bg-slate-950 text-white z-[9999] animate-in fade-in slide-in-from-bottom-4"
+            className="absolute inset-0 bg-gradient-to-b from-pink-100 via-violet-100 to-sky-100 text-violet-900 z-[9999] animate-in fade-in slide-in-from-bottom-4"
             onTouchStart={handleTouchStart}
             onTouchEnd={handleTouchEnd}
         >
@@ -69,7 +69,7 @@ export function PinballLevelSelect({ onBack }: PinballLevelSelectProps) {
                 <div className="flex items-center gap-4 mb-3">
                     <button
                         onClick={onBack}
-                        className="p-2 bg-slate-900 rounded-full border border-slate-800 active:scale-90 transition-transform"
+                        className="p-2 bg-white text-violet-600 rounded-full shadow border border-slate-800 active:scale-90 transition-transform"
                     >
                         <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />

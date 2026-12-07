@@ -47,12 +47,12 @@ export function ProfilePage({ onBack, isEmbedded }: { onBack: () => void, isEmbe
 
     return (
         <div
-            className={`${isEmbedded ? 'absolute' : 'fixed'} inset-0 bg-slate-900 text-white p-6 overflow-y-auto z-50 animate-in fade-in slide-in-from-bottom-4 pt-[60px] pb-32`}
+            className={`${isEmbedded ? 'absolute' : 'fixed'} inset-0 bg-white text-violet-900 p-6 overflow-y-auto z-50 animate-in fade-in slide-in-from-bottom-4 pt-[60px] pb-32`}
             onTouchStart={handleTouchStart}
             onTouchEnd={handleTouchEnd}
         >
             <header className="flex items-center gap-4 mb-10">
-                <button onClick={onBack} className="p-2 bg-slate-800 rounded-full">
+                <button onClick={onBack} className="p-2 bg-violet-100 rounded-full">
                     <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
                     </svg>
@@ -62,18 +62,18 @@ export function ProfilePage({ onBack, isEmbedded }: { onBack: () => void, isEmbe
 
             <div className="max-w-md mx-auto space-y-8">
                 {/* Progress Overview */}
-                <div className="bg-slate-800 p-8 rounded-[32px] border border-slate-700 relative overflow-hidden">
+                <div className="bg-violet-100 p-8 rounded-[32px] border border-violet-200 relative overflow-hidden">
                     <div className="relative z-10">
                         <div className="flex justify-between items-end mb-4">
                             <div>
-                                <h2 className="text-sm font-bold text-slate-400 uppercase tracking-widest">{t('Global Progress')}</h2>
+                                <h2 className="text-sm font-bold text-slate-500 uppercase tracking-widest">{t('Global Progress')}</h2>
                                 <p className="text-4xl font-black">{completionRate}%</p>
                             </div>
                             <div className="text-right">
                                 <span className="text-xs font-bold bg-yellow-400 text-slate-950 px-2 py-1 rounded">LVL {unlockedLevels.length}</span>
                             </div>
                         </div>
-                        <div className="h-4 bg-slate-900 rounded-full overflow-hidden border border-slate-700">
+                        <div className="h-4 bg-white rounded-full overflow-hidden border border-violet-200">
                             <div
                                 className="h-full bg-gradient-to-r from-yellow-500 to-yellow-300 transition-all duration-1000"
                                 style={{ width: `${completionRate}%` }}
@@ -87,19 +87,19 @@ export function ProfilePage({ onBack, isEmbedded }: { onBack: () => void, isEmbe
                 {/* Stats Grid */}
                 <div className="grid grid-cols-2 gap-4">
                     {statCards.map((s, i) => (
-                        <div key={i} className="bg-slate-800/50 p-6 rounded-3xl border border-slate-700/50">
+                        <div key={i} className="bg-violet-50 p-6 rounded-3xl border border-violet-200/50">
                             <div className={`w-10 h-10 rounded-xl mb-4 flex items-center justify-center ${s.color}`}>
                                 <span className="text-lg font-bold">#</span>
                             </div>
                             <p className="text-2xl font-black leading-none mb-1">{s.value}</p>
-                            <p className="text-slate-200 text-xs font-bold uppercase tracking-wide">{s.label}</p>
+                            <p className="text-slate-500 text-xs font-bold uppercase tracking-wide">{s.label}</p>
                             <p className="text-slate-500 text-[10px] mt-1">{s.sub}</p>
                         </div>
                     ))}
                 </div>
 
                 {/* Achievements List */}
-                <div className="bg-slate-800/30 p-6 rounded-3xl border border-dashed border-slate-700">
+                <div className="bg-violet-50 p-6 rounded-3xl border border-dashed border-violet-200">
                     <div className="flex justify-between items-center mb-6">
                         <h3 className="font-bold">{t('Achievements')}</h3>
                         <span className="text-emerald-400 text-sm font-black">{Object.keys(achievements || {}).length} / 8 🏆</span>
@@ -108,12 +108,12 @@ export function ProfilePage({ onBack, isEmbedded }: { onBack: () => void, isEmbe
                         {ACHIEVEMENTS.map(ach => {
                             const isUnlocked = achievements && achievements[ach.id];
                             return (
-                                <div key={ach.id} className={`flex items-center gap-4 p-3 rounded-2xl border ${isUnlocked ? 'bg-slate-800 border-slate-700 shadow-md' : 'bg-slate-900 border-slate-800 opacity-60'}`}>
-                                    <div className={`w-12 h-12 flex items-center justify-center text-2xl rounded-xl ${isUnlocked ? 'bg-yellow-400/20' : 'bg-slate-800 grayscale'}`}>
+                                <div key={ach.id} className={`flex items-center gap-4 p-3 rounded-2xl border ${isUnlocked ? 'bg-violet-100 border-violet-200 shadow-md' : 'bg-white border-violet-100 opacity-60'}`}>
+                                    <div className={`w-12 h-12 flex items-center justify-center text-2xl rounded-xl ${isUnlocked ? 'bg-yellow-400/20' : 'bg-violet-100 grayscale'}`}>
                                         {ach.icon}
                                     </div>
                                     <div className="flex-1">
-                                        <h4 className={`font-bold ${isUnlocked ? 'text-white' : 'text-slate-400'}`}>{ach.name}</h4>
+                                        <h4 className={`font-bold ${isUnlocked ? 'text-violet-900' : 'text-slate-500'}`}>{ach.name}</h4>
                                         <p className="text-xs text-slate-500">{ach.desc}</p>
                                     </div>
                                     {isUnlocked && (
