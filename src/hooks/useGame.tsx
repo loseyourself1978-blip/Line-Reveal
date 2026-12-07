@@ -128,7 +128,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
     const startGame = (levelId: number, opts?: { sameImage?: boolean; lives?: number }) => {
         if (!saveData.unlockedLevels.includes(levelId)) return;
 
-        const nextBg = clipOverrideBg() ?? (opts?.sameImage ? currentLevel.bgImage : getAvailableBgImage());
+        const baseLevelForBg = LEVELS.find(l => l.id === levelId);
+        // v1.2: 每关固定一张图；只有没配图时才随机
+        const nextBg = clipOverrideBg() ?? (opts?.sameImage ? currentLevel.bgImage : (baseLevelForBg?.bgImage || getAvailableBgImage()));
         if (!nextBg) {
             setAllLevelsPassed(true);
             setStatus('all_passed');

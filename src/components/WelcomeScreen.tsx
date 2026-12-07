@@ -55,7 +55,7 @@ export function WelcomeScreen() {
                 <button onClick={() => go('pinball')} className="text-left bg-white rounded-3xl shadow-xl shadow-sky-200 overflow-hidden relative active:scale-[0.97] transition-transform">
                     <div className="absolute top-3 right-3 z-10 bg-pink-500 text-white text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full">{t('NEW')}</div>
                     <div className="h-36 relative overflow-hidden grid grid-cols-8 grid-rows-4">
-                        <img src={ALL_BG_IMAGES[1] ?? ALL_BG_IMAGES[0]} className="absolute inset-0 w-full h-full object-cover object-top" alt="" />
+                        <img src={ALL_BG_IMAGES[12] ?? ALL_BG_IMAGES[0]} className="absolute inset-0 w-full h-full object-cover object-top" alt="" />
                         {Array.from({ length: 32 }, (_, i) => (
                             <div key={i} className={`relative border border-white/60 ${(i * 7) % 5 < 2 ? 'bg-transparent' : i % 9 === 0 ? 'bg-yellow-300/95' : 'bg-sky-200/95'}`} />
                         ))}

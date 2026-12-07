@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
-import { ALL_BG_IMAGES } from '../data/levels';
+import { ALL_BG_IMAGES, seriesOf, type SeriesCategory } from '../data/levels';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { useGame } from '../hooks/useGame';
 import { WallpaperManager } from './WallpaperManager';
@@ -9,7 +9,7 @@ import { subscribeShop, getShop, buy, PRODUCT_VIP, type ShopState } from '../mon
 export function GalleryPage({ onBack, isEmbedded }: { onBack: () => void, isEmbedded?: boolean }) {
     const { saveData, unlockAchievement } = useGame();
     const [selectedImage, setSelectedImage] = useState<string | null>(null);
-    const [filter, setFilter] = useState<'All' | 'Minimal' | 'Portrait' | 'Landscape' | 'Modern'>('All');
+    const [filter, setFilter] = useState<'All' | SeriesCategory>('All');
     const [touchStartX, setTouchStartX] = useState<number | null>(null);
 
     // New Feature States
@@ -53,9 +53,9 @@ export function GalleryPage({ onBack, isEmbedded }: { onBack: () => void, isEmbe
     useEffect(() => subscribeShop(setShop), []);
     const revealedSet = new Set(saveData.revealedImages || []);
     const isUnlocked = (img: string) => shop.vip || revealedSet.has(img);
-    const unlockedImages = [...ALL_BG_IMAGES].sort((a, b) => Number(isUnlocked(b)) - Number(isUnlocked(a)));
+    const unlockedImages = ALL_BG_IMAGES.filter(img => filter === 'All' || seriesOf(img) === filter).sort((a, b) => Number(isUnlocked(b)) - Number(isUnlocked(a)));
 
-    const categories = ['All', 'Minimal', 'Portrait', 'Landscape', 'Modern'] as const;
+    const categories = ['All', 'Christmas', 'Zodiac', 'Magical', 'Pets'] as const;
 
     const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -232,7 +232,7 @@ export function GalleryPage({ onBack, isEmbedded }: { onBack: () => void, isEmbe
                         onClick={() => setFilter(cat)}
                         className={`px-5 py-2 rounded-full font-bold text-sm whitespace-nowrap transition-all ${filter === cat ? 'bg-pink-500 text-white' : 'bg-white text-violet-500'}`}
                     >
-                        {cat.toUpperCase()}
+                        {t(cat).toUpperCase()}
                     </button>
                 ))}
             </div>

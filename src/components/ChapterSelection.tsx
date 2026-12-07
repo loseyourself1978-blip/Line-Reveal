@@ -69,10 +69,10 @@ export function ChapterSelection({ onBack, isEmbedded }: { onBack: () => void, i
                                 <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/40 to-transparent" />
 
                                 <div className="absolute inset-x-0 bottom-0 p-6 text-left text-white">
-                                    <span className="text-[10px] font-bold text-yellow-400 uppercase tracking-[0.2em] mb-1 block">Chapter {ch.id}</span>
-                                    <h2 className="text-2xl font-black leading-none mb-2">{ch.title}</h2>
+                                    <span className="text-[10px] font-bold text-yellow-400 uppercase tracking-[0.2em] mb-1 block">{t("Chapter")} {ch.id}</span>
+                                    <h2 className="text-2xl font-black leading-none mb-2">{t(ch.title)}</h2>
                                     <div className="flex items-center justify-between">
-                                        <p className="text-slate-400 text-xs">{ch.description}</p>
+                                        <p className="text-white/80 text-xs">{t(ch.description)}</p>
                                         <div className="flex flex-col items-end">
                                             <span className="text-[10px] font-bold text-slate-500 uppercase">{t('Progress')}</span>
                                             <span className="text-sm font-black">{unlockedInChapter}/{chapterLevels.length}</span>
@@ -113,7 +113,7 @@ export function ChapterSelection({ onBack, isEmbedded }: { onBack: () => void, i
                         </svg>
                     </button>
                     <div>
-                        <h1 className="text-xl font-black tracking-tighter uppercase">{currentChapter.title}</h1>
+                        <h1 className="text-xl font-black tracking-tighter uppercase">{t(currentChapter.title)}</h1>
                         <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">{t('Select Artwork')}</p>
                     </div>
                 </div>
