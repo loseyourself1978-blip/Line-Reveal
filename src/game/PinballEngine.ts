@@ -405,7 +405,7 @@ export class PinballEngine {
         ball.velocity.y = -vx * s + vy * c;
         ball.mergeCooldown = 0.6;
         this.splitCount++;
-        audioManager.playPinballSFX('bonus');
+        audioManager.pinballTone('split');
     }
 
     /** 同级球相撞 → 合成一个更大更强的球（自动发生） */
@@ -435,7 +435,7 @@ export class PinballEngine {
                 this.mergeCount++;
                 const label = a.tier === MAX_TIER ? 'MEGA!' : `LV${a.tier}`;
                 this.floatTexts.push({ x: a.pos.x, y: a.pos.y - 16, text: label, color: TIER_COLORS[a.tier], life: 1, size: 18 + a.tier * 3 });
-                audioManager.playPinballSFX('explosion');
+                audioManager.pinballTone('merge', a.tier);
                 this._tryHaptic(ImpactStyle.Medium);
                 break;
             }
@@ -573,7 +573,7 @@ export class PinballEngine {
                 } else {
                     ball.active = false;
                     this._tryHaptic(ImpactStyle.Heavy);
-                    audioManager.playPinballSFX('ball_lost');
+                    audioManager.pinballTone('lost');
                 }
             }
         });
@@ -678,7 +678,12 @@ export class PinballEngine {
         if (brick.type === 'shield') return; // Shield 不可消除
 
         brick.hp -= 1;
-        audioManager.playPinballSFX('brick_hit');
+        // v1.2: 每种球碎砖的声音不同：LV1 清脆、LV2 圆润、LV3 闷响穿透、LV4 爆炸
+        if (brick.type !== 'explosive') {
+            if (ball.tier >= 4) audioManager.pinballTone('boom');
+            else if (ball.tier === 3) audioManager.pinballTone('thud');
+            else audioManager.pinballTone('pop', ball.tier);
+        }
 
         if (brick.hp <= 0) {
             brick.revealed = true;
@@ -692,12 +697,10 @@ export class PinballEngine {
             } else if (brick.type === 'explosive') {
                 this._explodeBrick(brick);
                 this._tryHaptic(ImpactStyle.Heavy);
-                audioManager.playPinballSFX('explosion');
+                audioManager.pinballTone('boom');
             } else if (brick.type === 'bonus') {
                 this._dropPowerUp(brick);
                 audioManager.playPinballSFX('bonus');
-            } else {
-                audioManager.playPinballSFX('brick_crack');
             }
 
             // v1.2: 裂变（金砖必定分裂，普通砖按概率），LV4 碎砖带爆炸
@@ -792,7 +795,7 @@ export class PinballEngine {
             // 挡板闪光触发（通过标志位，由 React 组件检测）
             this._paddleFlashTick = 5;
             this._tryHaptic(ImpactStyle.Light);
-            audioManager.playPinballSFX('paddle_hit');
+            audioManager.pinballTone('ding');
         }
     }
 

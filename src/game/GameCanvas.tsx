@@ -40,6 +40,8 @@ export function GameCanvas() {
 
         engine.init({
             spirits: levelConfig.spirits,
+            theme: levelConfig.theme,
+            bossSpeed: levelConfig.bossSpeed,
             bgImage: currentLevel.bgImage,
             spiritSpeed: saveData.settings.spiritSpeed || 2,
             fogDensity: saveData.settings.fogDensity || 2,

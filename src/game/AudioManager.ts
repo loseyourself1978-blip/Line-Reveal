@@ -234,6 +234,107 @@ export class AudioManager {
         s.start();
     }
 
+    // ─── v1.2 synthesized pinball tones: every event has its own sound ───────
+    private toneLast = new Map<string, number>();
+    private toneVoices = 0;
+    private noiseBuf: AudioBuffer | null = null;
+
+    private noise(ctx: AudioContext): AudioBuffer {
+        if (this.noiseBuf) return this.noiseBuf;
+        const b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.5), ctx.sampleRate);
+        const d = b.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+        this.noiseBuf = b;
+        return b;
+    }
+
+    private osc(ctx: AudioContext, out: AudioNode, type: OscillatorType, f0: number, f1: number, t0: number, dur: number, vol: number) {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = type;
+        o.frequency.setValueAtTime(f0, t0);
+        if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(vol, t0 + 0.005);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        o.connect(g).connect(out);
+        o.start(t0); o.stop(t0 + dur + 0.02);
+        return o;
+    }
+
+    private burst(ctx: AudioContext, out: AudioNode, freq: number, t0: number, dur: number, vol: number) {
+        const n = ctx.createBufferSource();
+        n.buffer = this.noise(ctx);
+        const f = ctx.createBiquadFilter();
+        f.type = 'lowpass'; f.frequency.setValueAtTime(freq, t0);
+        f.frequency.exponentialRampToValueAtTime(Math.max(60, freq * 0.2), t0 + dur);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(vol, t0);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        n.connect(f).connect(g).connect(out);
+        n.start(t0); n.stop(t0 + dur + 0.02);
+        return n;
+    }
+
+    /**
+     * ding  = ball bounces off the paddle (clear bell)
+     * pop   = LV1 ball breaks a brick (light, random pitch)   tier 2 = lower, rounder pop
+     * thud  = LV3 ball pierces bricks
+     * boom  = LV4 / explosive brick (punchy boom)
+     * split = ball splits (rising blip)      merge = balls merge (two-note chime, higher per tier)
+     * lost  = ball falls out (falling tone)
+     */
+    public pinballTone(kind: 'ding' | 'pop' | 'thud' | 'boom' | 'split' | 'merge' | 'lost', tier = 1) {
+        const gap: Record<string, number> = { ding: 70, pop: 45, thud: 60, boom: 110, split: 80, merge: 90, lost: 200 };
+        const key = kind + (kind === 'pop' ? tier : '');
+        const now = performance.now();
+        if (now - (this.toneLast.get(key) ?? -1e9) < gap[kind]) return;
+        if (this.toneVoices >= 8) return;
+        const ctx = this.audioCtx();
+        if (!ctx) return;
+        if (ctx.state !== 'running') { ctx.resume().catch(() => {}); return; }
+        this.toneLast.set(key, now);
+        const t = ctx.currentTime + 0.002;
+        const out = ctx.createGain();
+        out.gain.value = 0.5;
+        out.connect(ctx.destination);
+        let last: AudioScheduledSourceNode;
+        const j = 1 + (Math.random() - 0.5) * 0.12;
+        switch (kind) {
+            case 'ding':
+                this.osc(ctx, out, 'sine', 1568 * j, 1568 * j, t, 0.35, 0.35);
+                last = this.osc(ctx, out, 'sine', 3136 * j, 3136 * j, t, 0.18, 0.12);
+                break;
+            case 'pop':
+                if (tier <= 1) last = this.osc(ctx, out, 'triangle', 1100 * j, 700 * j, t, 0.07, 0.3);
+                else last = this.osc(ctx, out, 'triangle', 620 * j, 330 * j, t, 0.11, 0.38);
+                break;
+            case 'thud':
+                this.osc(ctx, out, 'sine', 220 * j, 90, t, 0.16, 0.55);
+                last = this.burst(ctx, out, 1800, t, 0.09, 0.25);
+                break;
+            case 'boom':
+                this.osc(ctx, out, 'sine', 140, 45, t, 0.38, 0.8);
+                last = this.burst(ctx, out, 2500, t, 0.32, 0.6);
+                break;
+            case 'split':
+                last = this.osc(ctx, out, 'square', 520 * j, 1250 * j, t, 0.09, 0.12);
+                break;
+            case 'merge': {
+                const base = [523, 659, 784, 1047][Math.min(3, Math.max(0, tier - 1))];
+                this.osc(ctx, out, 'triangle', base, base, t, 0.18, 0.35);
+                last = this.osc(ctx, out, 'triangle', base * 1.5, base * 1.5, t + 0.08, 0.28, 0.35);
+                break;
+            }
+            case 'lost':
+            default:
+                last = this.osc(ctx, out, 'sawtooth', 420, 110, t, 0.35, 0.18);
+                break;
+        }
+        this.toneVoices++;
+        last.onended = () => { this.toneVoices = Math.max(0, this.toneVoices - 1); out.disconnect(); };
+    }
+
     /** Haptics go over the native bridge; at most one every 90 ms. */
     public hapticThrottled(style: ImpactStyle) {
         const now = performance.now();

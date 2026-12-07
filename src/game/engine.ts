@@ -1,5 +1,5 @@
 import type { RefObject } from 'react';
-import { BigSpirit, SmallSpirit, type Spirit, type SpiritType } from './entities';
+import { BigSpirit, SmallSpirit, type Spirit, type SpiritType, type SpiritTheme } from './entities';
 import { circleSegmentIntersect, dist } from './math';
 import type { Point } from './math';
 import { isPointInPolygon, getPolygonArea, getClosestPointOnPolygon, splitPolygon } from './polygon';
@@ -72,7 +72,7 @@ export class GameEngine {
         this.blurredBgCtx = this.blurredBgCanvas.getContext('2d', { willReadFrequently: true })!;
     }
 
-    init(config: { spirits: any[], bgImage: string, spiritSpeed?: 1 | 2 | 3, fogDensity?: 1 | 2 | 3, lives?: number, haptic?: boolean, onLivesZero?: () => void, onWonClick?: () => void }) {
+    init(config: { spirits: any[], bgImage: string, theme?: SpiritTheme, bossSpeed?: number, spiritSpeed?: 1 | 2 | 3, fogDensity?: 1 | 2 | 3, lives?: number, haptic?: boolean, onLivesZero?: () => void, onWonClick?: () => void }) {
         const canvas = this.canvasRef.current;
         if (!canvas || !this.bufferCtx) return;
         this.ctx = canvas.getContext('2d');
@@ -110,7 +110,7 @@ export class GameEngine {
         this.lives = this.initialLives;
         this.hapticEnabled = config.haptic ?? true;
         this.onLivesZero = config.onLivesZero ?? null;
-        this.bigSpirit = new BigSpirit(canvas.width / 2, canvas.height / 2);
+        this.bigSpirit = new BigSpirit(canvas.width / 2, canvas.height / 2, config.theme ?? 'Christmas', (config.bossSpeed ?? 64) * (this.spiritSpeed === 3 ? 1.3 : this.spiritSpeed === 1 ? 0.75 : 1));
         this.spirits.push(this.bigSpirit);
         config.spirits.forEach(s => {
             let count = s.count;
@@ -120,7 +120,7 @@ export class GameEngine {
             for (let i = 0; i < count; i++) {
                 const x = Math.random() * (this.canvasRef.current!.width - 100) + 50;
                 const y = Math.random() * (this.canvasRef.current!.height - 100) + 50;
-                const spirit = new SmallSpirit(x, y, s.type as SpiritType);
+                const spirit = new SmallSpirit(x, y, s.type as SpiritType, config.theme ?? 'Christmas');
                 const angle = Math.random() * Math.PI * 2;
                 spirit.velocity = { x: Math.cos(angle) * speed, y: Math.sin(angle) * speed };
                 this.spirits.push(spirit);

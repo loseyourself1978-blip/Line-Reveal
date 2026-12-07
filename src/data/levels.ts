@@ -12,6 +12,8 @@ export interface LevelConfig {
         count: number;
         speed?: number;
     }[];
+    theme: SeriesCategory;   // v1.2: Boss/小精灵造型跟主题走
+    bossSpeed: number;       // v1.2: Boss 速度也随关卡递增
     unlockThreshold: number; // 0.7 for 70%
     perfectThreshold: number; // 0.9 for 90%
 }
@@ -73,28 +75,38 @@ export function getRandomBgImage(): string {
 export const ALL_BG_IMAGES = BG_IMAGE_POOL;
 
 /**
- * v1.2 关卡：32 关，第 N 关固定揭开第 N 张图。难度随关卡平滑上升：
- * 史莱姆数量 2→7、速度 110→230、过关面积 70%→85%、时间 90→180 秒。
+ * v1.2 关卡：32 关，第 N 关固定揭开第 N 张图。
+ * 难度在每个主题内逐关上升，后面的主题起点更高（hj 12-07：1-8 关要有梯度）：
+ *   小精灵数量  第1章 2→5，第2章 3→6，第3章 4→7，第4章 5→8
+ *   小精灵速度  95→185（每章起点 +25）
+ *   Boss 速度   55→95（每章起点 +12）
+ *   过关面积    70%→76%（每章起点 +3%）
+ *   时间        100→140 秒（每章起点 +15，多给一点余量）
+ * 第 3 关起混入第二种更快的小精灵。
  */
 const TYPES: SpiritType[] = ['butterfly', 'scorpion', 'spider'];
 export const LEVELS: LevelConfig[] = Array.from({ length: 32 }, (_, i) => {
     const id = i + 1;
-    const k = i / 31; // 0..1
     const series = SERIES.find(s => id >= s.from && id <= s.to)!;
     const chapterId = SERIES.indexOf(series) + 1;
+    const c = chapterId - 1;
     const idxInChapter = id - series.from + 1;
-    const count = 2 + Math.round(k * 5);
-    const speed = Math.round(110 + k * 120);
-    const spirits = count <= 3
+    const len = series.to - series.from + 1;
+    const p = len > 1 ? (idxInChapter - 1) / (len - 1) : 0; // 0..1 inside the chapter
+    const count = 2 + c + Math.round(p * 3);
+    const speed = Math.round(95 + c * 25 + p * 90);
+    const spirits = idxInChapter < 3
         ? [{ type: TYPES[i % 3], count, speed }]
-        : [{ type: TYPES[i % 3], count: Math.ceil(count / 2), speed }, { type: TYPES[(i + 1) % 3], count: Math.floor(count / 2), speed: speed + 20 }];
+        : [{ type: TYPES[i % 3], count: Math.ceil(count / 2), speed }, { type: TYPES[(i + 1) % 3], count: Math.floor(count / 2), speed: speed + 30 }];
     const title = series.category === 'Zodiac' ? ZODIAC_NAMES[idxInChapter - 1] : `${chapterId}-${idxInChapter}`;
     return {
         id, chapterId, title, description: series.description,
         bgImage: art(id),
-        timeLimit: Math.round(90 + k * 90),
+        timeLimit: Math.round(100 + c * 15 + p * 40),
         spirits,
-        unlockThreshold: Math.round((0.70 + k * 0.15) * 100) / 100,
+        theme: series.category,
+        bossSpeed: Math.round(55 + c * 12 + p * 40),
+        unlockThreshold: Math.round((0.70 + c * 0.03 + p * 0.06) * 100) / 100,
         perfectThreshold: 0.95,
     };
 });
