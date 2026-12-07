@@ -1,0 +1,86 @@
+{
+ "en-US": {
+  "name": "Line Reveal: Anime Girl Puzzle",
+  "subtitle": "Draw Lines, Uncover Cute Art",
+  "keywords": "territory,draw,line,brick,breaker,ball,merge,split,mosaic,picture,wallpaper,kawaii,manga,arcade",
+  "promotionalText": "New in 1.2: 32 brand-new artworks in 4 series (Christmas, Zodiac, Magical Girls, Cute Pets), balls that split into 40, and a slime boss you can trap for an instant win!",
+  "description": "Draw lines, clear the fog, reveal the picture!\n\nLine Reveal is a classic arcade territory game with a cute twist. Every level hides a hand-picked anime illustration under a soft frosted fog. Draw lines across the board to cut away pieces of the fog, avoid the bouncing slimes, and uncover the whole picture.\n\nCLASSIC MODE\n• Draw a line from edge to edge to claim the area\n• Big cuts and quick combos give bonus effects\n• Trap the slime boss in a small piece and win instantly\n\nPINBALL REVEAL\n• Break the mosaic bricks to uncover the art\n• Balls split as they bounce, up to 40 at once\n• Two balls of the same level merge into a stronger one that smashes through bricks\n\nCOLLECT THEM ALL\n• 32 artworks in 4 series: Winter Christmas, Zodiac Girls, Magical Girls and Cute Pets\n• Every picture you reveal is saved to your gallery and can be set as a wallpaper\n• Bonus Jigsaw and Match-3 modes for your favourite pictures\n\nVIP Pass: no ads, every artwork unlocked in the gallery and 10 revives.\n\nNew artwork series are added regularly.",
+  "iap": {
+   "vip": [
+    "VIP Pass",
+    "No ads, all artworks, 10 revives"
+   ],
+   "noads": [
+    "Remove Ads",
+    "Play without ads forever"
+   ],
+   "lives10": [
+    "10 Revives",
+    "Continue a level after losing"
+   ]
+  }
+ },
+ "ja": {
+  "name": "ラインリビール：美少女陣取りパズル",
+  "subtitle": "線を引いて霧を晴らすイラスト集め",
+  "keywords": "陣取り,ブロック崩し,美少女,イラスト,パズル,壁紙,かわいい,アニメ",
+  "promotionalText": "1.2で新イラスト32枚！クリスマス・星座・魔法少女・もふもふペットの4シリーズ。ボールは40個まで分裂、スライムのボスを閉じ込めれば一発クリア！",
+  "description": "線を引いて霧を晴らし、隠れたイラストを見つけよう！\n\nラインリビールは、懐かしのアーケード陣取りゲームをかわいくアレンジしたパズルです。ステージごとにアニメ風のイラストがふんわりした霧に隠れています。端から端へ線を引いて霧を切り取り、跳ね回るスライムに気をつけながら、イラスト全体を出しましょう。\n\n陣取りモード\n・端から端へ線を引くとその範囲を獲得\n・大きく切る・連続で切るとボーナス演出\n・スライムのボスを小さな範囲に閉じ込めれば即クリア\n\nボール崩しモード\n・モザイクのブロックを壊してイラストを出す\n・ボールが跳ねるたびに分裂、最大40個\n・同じレベルのボール同士が合体して強いボールに\n\nコレクション\n・冬のクリスマス、星座ガールズ、魔法少女、もふもふペットの4シリーズ、全32枚\n・出したイラストはギャラリーに保存、壁紙にもできます\n・お気に入りのイラストでジグソーパズルとマッチ3も遊べます\n\nVIPパス：広告なし、ギャラリーの全イラスト解放、復活10回。\n\n新しいシリーズを定期的に追加します。",
+  "iap": {
+   "vip": [
+    "VIPパス",
+    "広告なし・全イラスト・復活10回"
+   ],
+   "noads": [
+    "広告を削除",
+    "ずっと広告なしで遊べます"
+   ],
+   "lives10": [
+    "復活10回",
+    "負けたステージを続きから"
+   ]
+  }
+ },
+ "ko": {
+  "name": "라인 리빌: 미소녀 땅따먹기",
+  "subtitle": "선 긋고 그림 모으는 퍼즐 게임",
+  "keywords": "땅따먹기,벽돌깨기,미소녀,일러스트,퍼즐,배경화면,애니,귀여운,모자이크",
+  "promotionalText": "1.2 업데이트: 크리스마스, 별자리, 마법소녀, 귀여운 펫 4개 시리즈 새 그림 32장! 공은 40개까지 분열하고, 슬라임 보스를 가두면 바로 클리어!",
+  "description": "선을 그어 안개를 걷고, 숨은 그림을 찾아보세요!\n\n라인 리빌은 추억의 오락실 땅따먹기 게임을 귀엽게 바꾼 퍼즐 게임입니다. 스테이지마다 애니메이션 풍 일러스트가 부드러운 안개 속에 숨어 있어요. 끝에서 끝으로 선을 그어 안개를 잘라내고, 튀어 다니는 슬라임을 피해 그림 전체를 드러내세요.\n\n땅따먹기 모드\n• 끝에서 끝으로 선을 그으면 그 영역을 차지\n• 크게 자르거나 연속으로 자르면 보너스 효과\n• 슬라임 보스를 작은 영역에 가두면 즉시 클리어\n\n벽돌깨기 모드\n• 모자이크 벽돌을 깨서 그림을 드러내기\n• 공이 튈 때마다 분열, 최대 40개\n• 같은 레벨의 공끼리 합쳐져 더 강한 공으로\n\n컬렉션\n• 겨울 크리스마스, 별자리 소녀, 마법소녀, 귀여운 펫 4개 시리즈, 총 32장\n• 찾은 그림은 갤러리에 저장되고 배경화면으로도 설정 가능\n• 좋아하는 그림으로 직소 퍼즐과 매치3도 즐길 수 있어요\n\nVIP 패스: 광고 없음, 갤러리 전체 그림 해제, 부활 10회.\n\n새 시리즈가 정기적으로 추가됩니다.",
+  "iap": {
+   "vip": [
+    "VIP 패스",
+    "광고 없음, 모든 그림, 부활 10회"
+   ],
+   "noads": [
+    "광고 제거",
+    "광고 없이 계속 플레이"
+   ],
+   "lives10": [
+    "부활 10회",
+    "진 스테이지를 이어서 플레이"
+   ]
+  }
+ },
+ "zh-Hant": {
+  "name": "劃線解鎖：美少女圈地拼圖",
+  "subtitle": "畫線圈地・彈球解鎖可愛插畫",
+  "keywords": "圈地,打磚塊,美少女,插畫,拼圖,桌布,動漫,可愛,彈球,馬賽克,街機,解謎",
+  "promotionalText": "1.2 全新 32 張插畫：聖誕、十二星座、魔法少女、萌寵四大系列！彈珠最多分裂成 40 顆，把史萊姆大王困住就能直接過關！",
+  "description": "畫線驅散迷霧，揭開隱藏的插畫！\n\n劃線解鎖把經典街機圈地遊戲變得更可愛。每一關都有一張動漫風插畫藏在柔和的霧氣後面。從邊到邊畫線切掉霧氣，避開彈來彈去的史萊姆，把整張圖揭開。\n\n圈地模式\n• 從邊到邊畫線就能佔領那塊區域\n• 切得大、連續切都有額外特效\n• 把史萊姆大王困在小區域裡直接過關\n\n彈球模式\n• 打碎馬賽克磚塊揭開插畫\n• 彈珠每次反彈都可能分裂，最多 40 顆\n• 同級彈珠相碰會合成更強的彈珠\n\n收藏圖鑑\n• 聖誕冬日、十二星座、魔法少女、萌寵夥伴四大系列，共 32 張\n• 揭開的插畫會存進圖鑑，還能設成桌布\n• 用喜歡的插畫玩拼圖和三消\n\nVIP 通行證：免廣告、圖鑑全部插畫解鎖、復活 10 次。\n\n新系列會定期加入。",
+  "iap": {
+   "vip": [
+    "VIP 通行證",
+    "免廣告・全部插畫・復活10次"
+   ],
+   "noads": [
+    "移除廣告",
+    "永久免廣告"
+   ],
+   "lives10": [
+    "復活 10 次",
+    "輸了也能接著玩"
+   ]
+  }
+ }
+}
