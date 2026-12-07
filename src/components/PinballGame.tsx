@@ -13,7 +13,7 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { PinballEngine, type FloatingSpirit } from '../game/PinballEngine';
 import { getPinballLevelConfig } from '../data/pinball-levels';
 import { useGame } from '../hooks/useGame';
-import { BG_IMAGE_POOL } from '../data/levels';
+import { BG_IMAGE_POOL, clipOverrideBg } from '../data/levels';
 import { LivesDisplay } from './LivesDisplay';
 import { t } from '../i18n';
 
@@ -90,7 +90,7 @@ export function PinballGame({ onBack }: PinballGameProps) {
         if (!canvasRef.current) return;
 
         // v1.5.0: Pinball 关卡使用 BG_IMAGE_POOL 对应图片（与 Classic 关卡1-30对应）
-        const bgSrc = BG_IMAGE_POOL[(currentPinballLevelId - 1) % BG_IMAGE_POOL.length];
+        const bgSrc = clipOverrideBg() ?? BG_IMAGE_POOL[(currentPinballLevelId - 1) % BG_IMAGE_POOL.length];
 
         const engine = new PinballEngine({
             canvasW: canvasSize.w,

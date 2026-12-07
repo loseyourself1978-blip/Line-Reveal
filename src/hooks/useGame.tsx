@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, type ReactNode, useCallback, useEffect, useRef } from 'react';
-import { LEVELS, type LevelConfig, BG_IMAGE_POOL } from '../data/levels';
+import { LEVELS, type LevelConfig, BG_IMAGE_POOL, clipOverrideBg } from '../data/levels';
 import { usePersistence, type SaveData } from './usePersistence';
 import { audioManager } from '../game/AudioManager';
 
@@ -128,7 +128,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     const startGame = (levelId: number, opts?: { sameImage?: boolean; lives?: number }) => {
         if (!saveData.unlockedLevels.includes(levelId)) return;
 
-        const nextBg = opts?.sameImage ? currentLevel.bgImage : getAvailableBgImage();
+        const nextBg = clipOverrideBg() ?? (opts?.sameImage ? currentLevel.bgImage : getAvailableBgImage());
         if (!nextBg) {
             setAllLevelsPassed(true);
             setStatus('all_passed');

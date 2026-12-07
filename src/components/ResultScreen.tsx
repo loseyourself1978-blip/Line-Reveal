@@ -3,7 +3,7 @@ import { useGame } from '../hooks/useGame';
 import { audioManager } from '../game/AudioManager';
 import { LEVELS } from '../data/levels';
 import { PINBALL_LEVELS } from '../data/pinball-levels';
-import { BG_IMAGE_POOL } from '../data/levels';
+import { BG_IMAGE_POOL, clipOverrideBg } from '../data/levels';
 import { t } from '../i18n';
 import {
     subscribeShop, getShop, showRewarded, buy, consumeReviveToken, onLevelWon, priceOf,
@@ -100,7 +100,7 @@ export function ResultScreen() {
     return (
         <div className="absolute inset-0 z-50 flex flex-col items-center justify-center p-6">
             {/* v1.2: 背后是刚揭开的整张图 */}
-            <img src={isPinball ? BG_IMAGE_POOL[(currentPinballLevelId - 1) % BG_IMAGE_POOL.length] : currentLevel.bgImage} alt="" className="absolute inset-0 w-full h-full object-cover" />
+            <img src={clipOverrideBg() ?? (isPinball ? BG_IMAGE_POOL[(currentPinballLevelId - 1) % BG_IMAGE_POOL.length] : currentLevel.bgImage)} alt="" className="absolute inset-0 w-full h-full object-cover" />
             <div className="absolute inset-0 bg-white/20" />
             <div className="relative w-full flex justify-center">
             <div className="bg-white/95 p-7 rounded-[44px] shadow-2xl shadow-violet-200 max-w-sm w-full text-center">

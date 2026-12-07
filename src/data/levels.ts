@@ -117,3 +117,8 @@ export const LEVELS: LevelConfig[] = [
     { id: 39, chapterId: 6, title: "6-4: Perfect Storm", description: "Everything at once.", bgImage: '', timeLimit: 240, spirits: [{ type: 'butterfly', count: 8, speed: 280 }, { type: 'spider', count: 8, speed: 240 }, { type: 'scorpion', count: 8, speed: 340 }], unlockThreshold: 0.96, perfectThreshold: 0.99 },
     { id: 40, chapterId: 6, title: "6-5: Legend", description: "You are the legend.", bgImage: '', timeLimit: 300, spirits: [{ type: 'butterfly', count: 10, speed: 300 }, { type: 'spider', count: 10, speed: 260 }, { type: 'scorpion', count: 10, speed: 360 }], unlockThreshold: 0.98, perfectThreshold: 1.0 }
 ];
+
+/** v1.2: 录制宣传视频用——URL 带 ?clipbg=<图片路径> 时强制使用该图 */
+export function clipOverrideBg(): string | null {
+    try { return new URLSearchParams(window.location.search).get('clipbg'); } catch { return null; }
+}
