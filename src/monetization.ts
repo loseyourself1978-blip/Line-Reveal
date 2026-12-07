@@ -24,7 +24,8 @@ export const PRODUCT_LIVES = 'com.linereveal.game.lives10';
 /** AdMob 正式广告位（hj 2026-12-07 创建）；App ID ca-app-pub-9469890002230148~6075852473 写在 Info.plist */
 const AD_UNIT_REWARDED = 'ca-app-pub-9469890002230148/2253415089';
 const AD_UNIT_INTERSTITIAL = 'ca-app-pub-9469890002230148/5365121597';
-const ADS_ARE_TEST = false;
+// Test builds for hj's phone: VITE_ADS_TEST=1 npx vite build  → Google test ads (never click real ads on own device)
+const ADS_ARE_TEST = import.meta.env.VITE_ADS_TEST === '1';
 
 const KEY = 'line_reveal_shop_v1';
 
