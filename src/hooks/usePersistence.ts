@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { Preferences } from '@capacitor/preferences';
 
 const STORAGE_KEY = 'line_reveal_save_v1';
 
@@ -66,26 +67,50 @@ const DEFAULT_SAVE: SaveData = {
     playedBgImages: []
 };
 
+function mergeSave(parsed: Partial<SaveData>): SaveData {
+    return {
+        ...DEFAULT_SAVE,
+        ...parsed,
+        settings: { ...DEFAULT_SAVE.settings, ...(parsed.settings || {}) },
+        stats: { ...DEFAULT_SAVE.stats, ...(parsed.stats || {}) },
+        achievements: { ...DEFAULT_SAVE.achievements, ...(parsed.achievements || {}) }
+    };
+}
+
+/** 存档进度粗略打分：用来在两份存档里挑更新的那份 */
+function progressScore(d: SaveData): number {
+    return (d.stats?.totalPlays || 0) * 1000 + (d.unlockedLevels?.length || 0) * 10 + (d.fragments || 0) / 1000;
+}
+
 export function usePersistence() {
     const [data, setData] = useState<SaveData>(() => {
         const saved = localStorage.getItem(STORAGE_KEY);
         if (!saved) return DEFAULT_SAVE;
         try {
-            const parsed = JSON.parse(saved);
-            return {
-                ...DEFAULT_SAVE,
-                ...parsed,
-                settings: { ...DEFAULT_SAVE.settings, ...(parsed.settings || {}) },
-                stats: { ...DEFAULT_SAVE.stats, ...(parsed.stats || {}) },
-                achievements: { ...DEFAULT_SAVE.achievements, ...(parsed.achievements || {}) }
-            };
+            return mergeSave(JSON.parse(saved));
         } catch (e) {
             return DEFAULT_SAVE;
         }
     });
+    const nativeLoaded = useRef(false);
+
+    // v1.2: iOS 可能清理 WebView 的 localStorage，存档同时写入原生 Preferences（UserDefaults）。
+    // 启动时读原生存档，如果比 localStorage 里的进度更多就用原生的。
+    useEffect(() => {
+        Preferences.get({ key: STORAGE_KEY }).then(({ value }) => {
+            if (value) {
+                try {
+                    const nativeSave = mergeSave(JSON.parse(value));
+                    setData(prev => progressScore(nativeSave) > progressScore(prev) ? nativeSave : prev);
+                } catch { /* 损坏的原生存档：忽略 */ }
+            }
+        }).catch(() => { /* 浏览器环境 */ }).finally(() => { nativeLoaded.current = true; });
+    }, []);
 
     useEffect(() => {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        const json = JSON.stringify(data);
+        localStorage.setItem(STORAGE_KEY, json);
+        if (nativeLoaded.current) Preferences.set({ key: STORAGE_KEY, value: json }).catch(() => {});
     }, [data]);
 
     const addFragments = (amount: number) => {

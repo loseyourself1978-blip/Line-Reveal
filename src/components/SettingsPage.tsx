@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Preferences } from '@capacitor/preferences';
 import { useGame } from '../hooks/useGame';
 import { audioManager } from '../game/AudioManager';
 
@@ -155,7 +156,7 @@ export function SettingsPage({ onBack, isEmbedded }: { onBack: () => void, isEmb
                         onClick={() => {
                             if (confirm('Permanently reset all game data?')) {
                                 localStorage.clear();
-                                window.location.reload();
+                                Preferences.clear().catch(() => {}).finally(() => window.location.reload());
                             }
                         }}
                         className="w-full p-5 rounded-[28px] border-2 border-red-500/20 bg-red-500/5 text-red-500 font-black text-sm uppercase tracking-widest active:scale-95 transition-transform"
