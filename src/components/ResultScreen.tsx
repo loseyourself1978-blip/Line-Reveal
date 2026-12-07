@@ -136,7 +136,10 @@ export function ResultScreen() {
                         <div className="w-full py-5 bg-violet-100 text-violet-400 rounded-[28px] font-black text-lg uppercase tracking-tighter">{t('Sector Cleared')}</div>
                     )}
 
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-3 gap-3">
+                        <button onClick={() => { setActiveTab('home'); resetGame(); }} className="py-4 bg-violet-50 text-violet-600 rounded-[24px] font-bold text-sm uppercase tracking-widest active:scale-95 transition-transform">
+                            {t('Home')}
+                        </button>
                         <button onClick={retry} className="py-4 bg-violet-50 text-violet-600 rounded-[24px] font-bold text-sm uppercase tracking-widest active:scale-95 transition-transform">
                             {t('Replay')}
                         </button>

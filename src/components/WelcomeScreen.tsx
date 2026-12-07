@@ -69,14 +69,7 @@ export function WelcomeScreen() {
                     </div>
                 </button>
 
-                <div className="grid grid-cols-2 gap-3">
-                    <button onClick={() => go('jigsaw')} className="bg-white/80 rounded-2xl p-4 text-center font-black text-violet-500 uppercase text-sm shadow-md active:scale-95 transition-transform">
-                        🧩 {t('Jigsaw Mode')}
-                    </button>
-                    <button onClick={() => go('match3')} className="bg-white/80 rounded-2xl p-4 text-center font-black text-pink-500 uppercase text-sm shadow-md active:scale-95 transition-transform">
-                        💎 {t('Match-3 Mode')}
-                    </button>
-                </div>
+                {/* v1.2: Jigsaw / Match-3 hidden (hj 12-07) */}
             </div>
         </div>
     );
