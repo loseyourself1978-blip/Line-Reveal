@@ -35,6 +35,7 @@ export function GameCanvas() {
         const levelConfig = LEVELS.find(l => l.id === currentLevelId) || LEVELS[0];
         const engine = new GameEngine(canvasRef);
         engineRef.current = engine;
+        (window as unknown as { __classic?: GameEngine }).__classic = engine;
 
         engine.init({
             spirits: levelConfig.spirits,

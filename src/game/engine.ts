@@ -49,6 +49,20 @@ export class GameEngine {
     private readonly SPEED = 250;
     private readonly DRAW_SPEED = 300;
 
+    // v1.2 爽感反馈：切割闪光、碎片、浮动文字、连击、困住 Boss
+    private cutFlashes: { poly: Polygon; life: number }[] = [];
+    private shards: { x: number; y: number; vx: number; vy: number; life: number; size: number; color: string }[] = [];
+    private floatTexts: { x: number; y: number; text: string; color: string; life: number; size: number }[] = [];
+    private lastCutTime = -10;
+    public combo = 0;
+    public bossTrapped = false;
+    public biggestCut = 0;
+    private fogCanvas: HTMLCanvasElement | null = null;
+    private fogKey = '';
+    private shakeT = 0;
+    /** Boss 所在区域 ≤ 总面积这个比例、且一刀切掉当前区域 75% 以上 → 困住 Boss，直接通关 */
+    private readonly BOSS_TRAP_RATIO = 0.35;
+
     constructor(canvasRef: RefObject<HTMLCanvasElement | null>) {
         this.canvasRef = canvasRef;
         this.bufferCanvas = document.createElement('canvas');
@@ -76,6 +90,9 @@ export class GameEngine {
         this.onWonClick = config.onWonClick ?? null;
         this.levelTimeElapsed = 0;
         this.cumulativeUnlockedPercent = 0;
+        this.cutFlashes = []; this.shards = []; this.floatTexts = [];
+        this.combo = 0; this.lastCutTime = -10; this.bossTrapped = false; this.biggestCut = 0;
+        this.fogCanvas = null; this.shakeT = 0;
         this.bgImage = new Image();
         this.bgImage.src = new URL(config.bgImage, window.location.origin).href;
         this.bgImage.onload = () => { if (this.bgImage) this.prepareSilhouetteBackground(); };
@@ -262,6 +279,7 @@ export class GameEngine {
     }
 
     update(dt: number) {
+        this._updateEffects(dt);
         if (this.isWon) {
             // v1.4.2: 迷雾消散动画 (3 秒从中心扩散)
             if (this.winAnimProgress < 1) {
@@ -394,6 +412,7 @@ export class GameEngine {
         this.lastUnlockPercent = percent;
         this.cumulativeUnlockedPercent = Math.min(1, this.cumulativeUnlockedPercent + percent);
         this.originalActivePolygon = keepPoly;
+        this._onCut(trashPoly, percent, area1 + area2);
         this.spirits = this.spirits.filter(s => { if (s instanceof BigSpirit) return true; return !isPointInPolygon(s.position, trashPoly); });
         const newRef = getClosestPointOnPolygon(this.playerPos, this.activePolygon);
         this.playerPos = newRef.point;
@@ -402,6 +421,121 @@ export class GameEngine {
         this.drawPath = [];
         this.drawStart = null;
         audioManager.stopDrawSFX();
+    }
+
+    /** v1.2: 每一刀的反馈——越大越夸张；3 秒内连续切割算连击；把 Boss 困进小区域直接胜利 */
+    private _onCut(trashPoly: Polygon, percent: number, prevArea: number) {
+        this.cutFlashes.push({ poly: trashPoly, life: 0.45 });
+        let cx = 0, cy = 0;
+        for (const p of trashPoly) { cx += p.x; cy += p.y; }
+        cx /= trashPoly.length; cy /= trashPoly.length;
+        const now = this.levelTimeElapsed;
+        this.combo = now - this.lastCutTime < 3 ? this.combo + 1 : 1;
+        this.lastCutTime = now;
+        this.biggestCut = Math.max(this.biggestCut, percent);
+        const pct = Math.round(percent * 100);
+        const big = percent >= 0.15;
+        const n = Math.min(60, 8 + Math.floor(percent * 160));
+        const colors = ['#FDE68A', '#F9A8D4', '#A5F3FC', '#FFFFFF', '#C4B5FD'];
+        for (let i = 0; i < n; i++) {
+            const a = Math.random() * Math.PI * 2, sp = 80 + Math.random() * (big ? 420 : 220);
+            this.shards.push({ x: cx, y: cy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 120, life: 0.7 + Math.random() * 0.5, size: 3 + Math.random() * (big ? 7 : 4), color: colors[i % colors.length] });
+        }
+        this.floatTexts.push({ x: cx, y: cy, text: `+${pct}%`, color: '#FFFFFF', life: 1.1, size: 22 + Math.min(40, pct) });
+        if (big) {
+            this.floatTexts.push({ x: cx, y: cy - 44, text: percent >= 0.3 ? 'MEGA CUT!' : 'BIG CUT!', color: '#FDE68A', life: 1.3, size: 34 });
+            this.shakeT = 0.25;
+            audioManager.triggerHaptic();
+        }
+        if (this.combo >= 2) {
+            this.floatTexts.push({ x: cx, y: cy + 36, text: `COMBO ×${this.combo}`, color: '#F472B6', life: 1.1, size: 24 });
+        }
+        // 困住 Boss（技巧一击）：一刀把 Boss 关进当前区域的小角落 → 直接通关，整张图一次揭开
+        if (this.bigSpirit && this.totalArea > 0 && prevArea > 0) {
+            const keep = getPolygonArea(this.activePolygon);
+            if (keep / prevArea <= 0.25 && keep / this.totalArea <= this.BOSS_TRAP_RATIO && !this.bossTrapped) {
+                this.bossTrapped = true;
+                this.cumulativeUnlockedPercent = 1; // 触发胜利，迷雾全部散开
+                const cw = this.canvasRef.current?.width ?? 390, ch = this.canvasRef.current?.height ?? 844;
+                this.floatTexts.push({ x: cw / 2, y: ch * 0.32, text: 'BOSS TRAPPED!', color: '#FB923C', life: 2.0, size: 38 });
+                this.shakeT = 0.4;
+                audioManager.triggerHaptic();
+            }
+        }
+    }
+
+    private _updateEffects(dt: number) {
+        this.cutFlashes = this.cutFlashes.filter(f => (f.life -= dt) > 0);
+        this.shards = this.shards.filter(s => { s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 600 * dt; return (s.life -= dt) > 0; });
+        this.floatTexts = this.floatTexts.filter(t => { t.y -= 40 * dt; return (t.life -= dt) > 0; });
+        if (this.shakeT > 0) this.shakeT -= dt;
+    }
+
+    /** v1.2 明亮的「磨砂玻璃」迷雾：模糊原图 + 白色柔光，人物轮廓隐约可见（替代纯黑迷雾） */
+    private _getFog(width: number, height: number): HTMLCanvasElement | null {
+        if (!this.bgImage || !this.bgImage.complete || this.bgImage.naturalWidth === 0) return null;
+        const key = `${width}x${height}:${this.bgImage.src}:${this.fogDensity}`;
+        if (this.fogCanvas && this.fogKey === key) return this.fogCanvas;
+        const c = document.createElement('canvas');
+        c.width = width; c.height = height;
+        const g = c.getContext('2d')!;
+        const scale = Math.max(width / this.bgImage.width, height / this.bgImage.height);
+        const w = this.bgImage.width * scale, h = this.bgImage.height * scale;
+        g.fillStyle = '#F5F3FF'; g.fillRect(0, 0, width, height);
+        g.filter = 'blur(22px) saturate(1.2)';
+        g.drawImage(this.bgImage, width / 2 - w / 2, height / 2 - h / 2, w, h);
+        g.filter = 'none';
+        const veil = this.fogDensity === 1 ? 0.35 : this.fogDensity === 2 ? 0.55 : 0.75;
+        const grad = g.createLinearGradient(0, 0, width, height);
+        grad.addColorStop(0, `rgba(253,242,248,${veil})`);
+        grad.addColorStop(0.5, `rgba(237,233,254,${veil})`);
+        grad.addColorStop(1, `rgba(224,242,254,${veil})`);
+        g.fillStyle = grad; g.fillRect(0, 0, width, height);
+        // 细小的星点纹理，让迷雾像一层魔法薄膜
+        g.fillStyle = 'rgba(255,255,255,0.5)';
+        for (let i = 0; i < 160; i++) g.fillRect(Math.random() * width, Math.random() * height, 2, 2);
+        this.fogCanvas = c; this.fogKey = key;
+        return c;
+    }
+
+    private _tracePoly(poly: Polygon) {
+        const ctx = this.ctx!;
+        ctx.beginPath();
+        ctx.moveTo(poly[0].x, poly[0].y);
+        for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
+        ctx.closePath();
+    }
+
+    private _renderEffects() {
+        const ctx = this.ctx!;
+        for (const f of this.cutFlashes) {
+            if (f.poly.length < 3) continue;
+            ctx.save();
+            ctx.globalAlpha = Math.min(1, f.life / 0.45) * 0.85;
+            ctx.fillStyle = '#FFFFFF';
+            this._tracePoly(f.poly);
+            ctx.fill();
+            ctx.restore();
+        }
+        ctx.save();
+        for (const s of this.shards) {
+            ctx.globalAlpha = Math.min(1, s.life * 1.5);
+            ctx.fillStyle = s.color;
+            ctx.fillRect(s.x, s.y, s.size, s.size);
+        }
+        ctx.globalAlpha = 1;
+        ctx.textAlign = 'center';
+        const w = this.canvasRef.current?.width ?? 390;
+        for (const t of this.floatTexts) {
+            ctx.globalAlpha = Math.min(1, t.life * 1.5);
+            // 避开顶部 HUD，左右不出屏
+            t.y = Math.max(170, t.y); t.x = Math.min(w - 90, Math.max(90, t.x));
+            ctx.font = `900 ${t.size}px -apple-system, system-ui, sans-serif`;
+            ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(76,29,149,0.55)';
+            ctx.strokeText(t.text, t.x, t.y);
+            ctx.fillStyle = t.color; ctx.fillText(t.text, t.x, t.y);
+        }
+        ctx.restore();
     }
 
     checkCollisions() {
@@ -428,7 +562,8 @@ export class GameEngine {
         
         // 1. 绘制背景图片（保持纵横比，完全展示在屏幕内）
         if (this.bgImage && this.bgImage.complete) {
-            const scale = Math.min(width / this.bgImage.width, height / this.bgImage.height);
+            // v1.2: cover 铺满屏幕（不再上下留黑边）
+            const scale = Math.max(width / this.bgImage.width, height / this.bgImage.height);
             const imgW = this.bgImage.width * scale;
             const imgH = this.bgImage.height * scale;
             const x = width / 2 - imgW / 2;
@@ -450,18 +585,15 @@ export class GameEngine {
                 const fogAlpha = Math.max(0, 1 - this.winAnimProgress);
                 
                 if (fogAlpha > 0.01) {
+                    const fog = this._getFog(width, height);
                     this.ctx.save();
                     this.ctx.globalAlpha = fogAlpha;
-                    this.ctx.fillStyle = '#000000';
-                    this.ctx.beginPath();
-                    this.ctx.moveTo(this.activePolygon[0].x, this.activePolygon[0].y);
-                    for (let i = 1; i < this.activePolygon.length; i++) {
-                        this.ctx.lineTo(this.activePolygon[i].x, this.activePolygon[i].y);
-                    }
-                    this.ctx.closePath();
-                    this.ctx.fill();
+                    this._tracePoly(this.activePolygon);
+                    if (fog) { this.ctx.clip(); this.ctx.drawImage(fog, 0, 0); }
+                    else { this.ctx.fillStyle = '#EDE9FE'; this.ctx.fill(); }
                     this.ctx.restore();
                 }
+                this._renderEffects();
             }
             
             // 迷雾消散后显示提示 (50% 后显示)
@@ -479,21 +611,31 @@ export class GameEngine {
             return;
         }
         
-        // 3. 绘制迷雾（未胜利时）
+        // 3. 绘制迷雾（未胜利时）— v1.2 明亮磨砂玻璃
+        if (this.shakeT > 0) {
+            const k = this.shakeT * 30;
+            this.ctx.setTransform(1, 0, 0, 1, (Math.random() - 0.5) * k, (Math.random() - 0.5) * k);
+        }
         if (this.activePolygon.length > 0) {
+            const fog = this._getFog(width, height);
             this.ctx.save();
-            this.ctx.beginPath();
-            this.ctx.moveTo(this.activePolygon[0].x, this.activePolygon[0].y);
-            for (let i = 1; i < this.activePolygon.length; i++) {
-                this.ctx.lineTo(this.activePolygon[i].x, this.activePolygon[i].y);
+            this._tracePoly(this.activePolygon);
+            if (fog) {
+                this.ctx.clip();
+                this.ctx.drawImage(fog, 0, 0);
+            } else {
+                this.ctx.fillStyle = '#EDE9FE';
+                this.ctx.fill();
             }
-            this.ctx.closePath();
-            
-            if (this.fogDensity === 1) this.ctx.globalAlpha = 0.4;
-            else if (this.fogDensity === 2) this.ctx.globalAlpha = 0.8;
-            else this.ctx.globalAlpha = 1.0;
-            this.ctx.fillStyle = '#000000';
-            this.ctx.fill();
+            this.ctx.restore();
+            // 迷雾边缘发光描边
+            this.ctx.save();
+            this._tracePoly(this.activePolygon);
+            this.ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+            this.ctx.shadowColor = '#F0ABFC';
+            this.ctx.shadowBlur = 12;
+            this.ctx.lineWidth = 3;
+            this.ctx.stroke();
             this.ctx.restore();
         }
         
@@ -520,6 +662,10 @@ export class GameEngine {
         
         // 6. 绘制精灵
         this.spirits.forEach(s => s.draw(this.ctx!));
+
+        // 7. v1.2 切割反馈
+        this._renderEffects();
+        this.ctx.setTransform(1, 0, 0, 1, 0, 0);
     }
 
     calculateStars(timeElapsed: number, targetTime: number, percent: number, threshold: number): number {
