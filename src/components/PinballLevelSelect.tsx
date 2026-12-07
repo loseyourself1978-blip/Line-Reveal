@@ -10,6 +10,7 @@ import { PINBALL_LEVELS } from '../data/pinball-levels';
 import { useGame } from '../hooks/useGame';
 import { BG_IMAGE_POOL } from '../data/levels';
 import { audioManager } from '../game/AudioManager';
+import { t } from '../i18n';
 
 interface PinballLevelSelectProps {
     onBack: () => void;
@@ -76,20 +77,20 @@ export function PinballLevelSelect({ onBack }: PinballLevelSelectProps) {
                     </button>
                     <div>
                         <h1 className="text-xl font-black tracking-tighter uppercase text-orange-400">
-                            Pinball Reveal
+                            {t('Pinball Reveal')}
                         </h1>
                         <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">
-                            Select Level
+                            {t('Select Level')}
                         </p>
                     </div>
                 </div>
 
                 {/* 难度图例 */}
                 <div className="flex items-center gap-4 text-[10px] font-bold uppercase tracking-widest">
-                    <span className="text-emerald-400">● EASY</span>
-                    <span className="text-yellow-400">● MEDIUM</span>
-                    <span className="text-orange-400">● HARD</span>
-                    <span className="text-red-400">● EXPERT</span>
+                    <span className="text-emerald-400">{t('● EASY')}</span>
+                    <span className="text-yellow-400">{t('● MEDIUM')}</span>
+                    <span className="text-orange-400">{t('● HARD')}</span>
+                    <span className="text-red-400">{t('● EXPERT')}</span>
                 </div>
             </div>
 
@@ -141,7 +142,7 @@ export function PinballLevelSelect({ onBack }: PinballLevelSelectProps) {
             {/* 底部提示 */}
             <div className="text-center pb-8 px-4">
                 <p className="text-slate-600 text-xs">
-                    Swipe right to go back
+                    {t('Swipe right to go back')}
                 </p>
             </div>
         </div>

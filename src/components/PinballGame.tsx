@@ -15,6 +15,7 @@ import { getPinballLevelConfig } from '../data/pinball-levels';
 import { useGame } from '../hooks/useGame';
 import { BG_IMAGE_POOL } from '../data/levels';
 import { LivesDisplay } from './LivesDisplay';
+import { t } from '../i18n';
 
 interface PinballGameProps {
     onBack: () => void;
@@ -275,7 +276,7 @@ export function PinballGame({ onBack }: PinballGameProps) {
                         {/* 解锁进度 */}
                         <div className="text-right">
                             <span className="text-yellow-400 font-black text-sm">{pct}%</span>
-                            <span className="text-slate-500 text-xs ml-1">REVEAL</span>
+                            <span className="text-slate-500 text-xs ml-1">{t('REVEAL')}</span>
                         </div>
                     </div>
 
@@ -337,13 +338,13 @@ export function PinballGame({ onBack }: PinballGameProps) {
             {showCountdown && (
                 <div className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-slate-950/80">
                     <p className="text-slate-400 text-sm font-bold uppercase tracking-widest mb-4">
-                        PINBALL REVEAL
+                        {t('PINBALL REVEAL')}
                     </p>
                     <div className="text-8xl font-black text-yellow-400 tabular-nums drop-shadow-[0_0_40px_rgba(251,191,36,0.6)]">
                         {countdown}
                     </div>
                     <p className="text-slate-500 text-xs mt-6 uppercase tracking-widest">
-                        Break Blocks. Uncover Beauty.
+                        {t('Break Blocks. Uncover Beauty.')}
                     </p>
                 </div>
             )}

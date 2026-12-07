@@ -5,6 +5,7 @@ import type { Point } from './math';
 import { isPointInPolygon, getPolygonArea, getClosestPointOnPolygon, splitPolygon } from './polygon';
 import type { Polygon } from './polygon';
 import { audioManager } from './AudioManager';
+import { t } from '../i18n';
 
 export class GameEngine {
     private canvasRef: RefObject<HTMLCanvasElement | null>;
@@ -605,7 +606,7 @@ export class GameEngine {
                 this.ctx.textAlign = 'center';
                 this.ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
                 this.ctx.shadowBlur = 10;
-                this.ctx.fillText('TAP ANYWHERE TO CONTINUE', width / 2, height - 100);
+                this.ctx.fillText(t('TAP ANYWHERE TO CONTINUE'), width / 2, height - 100);
                 this.ctx.restore();
             }
             return;

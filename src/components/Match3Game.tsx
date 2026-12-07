@@ -3,6 +3,7 @@ import { Match3Engine, STAGES_CONFIG } from '../game/Match3Engine';
 import { audioManager } from '../game/AudioManager';
 import { useGame } from '../hooks/useGame';
 import { ALL_BG_IMAGES } from '../data/levels';
+import { t } from '../i18n';
 
 interface Match3GameProps {
     onBack: () => void;
@@ -230,7 +231,7 @@ export function Match3Game({ onBack }: Match3GameProps) {
                     </button>
                     <div className="text-center">
                         <div className="text-[10px] text-white/60 font-black uppercase tracking-widest">Level {currentLevelId} {engine.totalLayers > 1 ? `(Layer ${engine.currentLayerIndex + 1}/${engine.totalLayers})` : ''}</div>
-                        <h2 className="text-xl font-black text-white italic tracking-tighter">CONNECT TWO</h2>
+                        <h2 className="text-xl font-black text-white italic tracking-tighter">{t('CONNECT TWO')}</h2>
                     </div>
                     {/* PRD: 倒计时显示 */}
                     <div className={`px-4 py-2 rounded-2xl border shrink-0 backdrop-blur-md transition-colors ${isWarning ? 'bg-red-500/30 border-red-400/50' : 'bg-white/10 border-white/10'}`}>
@@ -333,7 +334,7 @@ export function Match3Game({ onBack }: Match3GameProps) {
                 {isFailed && (
                     <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-lg px-8 animate-in fade-in">
                         <div className="bg-slate-900 border border-white/10 p-10 rounded-[48px] text-center w-full max-w-sm shadow-2xl">
-                            <h2 className="text-4xl font-black text-white italic mb-2 tracking-tighter">GAME OVER</h2>
+                            <h2 className="text-4xl font-black text-white italic mb-2 tracking-tighter">{t('GAME OVER')}</h2>
                             <p className="text-white/50 text-sm mb-10 font-bold uppercase tracking-widest leading-relaxed">
                                 {timeLeft <= 0 ? 'Time\'s up!' : 'No moves left.'}
                             </p>
@@ -341,7 +342,7 @@ export function Match3Game({ onBack }: Match3GameProps) {
                                 onClick={() => window.location.reload()}
                                 className="w-full py-5 bg-yellow-400 text-black rounded-3xl font-black uppercase tracking-widest shadow-xl active:scale-95 transition-all"
                             >
-                                Try Again
+                                {t('Try Again')}
                             </button>
                         </div>
                     </div>

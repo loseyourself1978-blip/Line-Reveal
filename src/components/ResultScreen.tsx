@@ -1,6 +1,7 @@
 import { useGame } from '../hooks/useGame';
 import { audioManager } from '../game/AudioManager';
 import { LEVELS } from '../data/levels';
+import { t } from '../i18n';
 
 /**
  * ResultScreen（v1.3.1）
@@ -22,8 +23,8 @@ export function ResultScreen() {
             <div className="absolute inset-0 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-white text-center z-[100] animate-in fade-in">
                 <div className="bg-slate-900 border-2 border-red-500/60 p-10 rounded-[40px] shadow-2xl shadow-red-500/20">
                     {/* v1.3.1 Bug#B: 改为 "YOU LOSE" */}
-                    <h1 className="text-5xl font-black mb-4 uppercase tracking-tighter text-red-500">YOU LOSE</h1>
-                    <p className="text-slate-400 mb-8 font-bold">The spirits blocked the reveal.</p>
+                    <h1 className="text-5xl font-black mb-4 uppercase tracking-tighter text-red-500">{t('YOU LOSE')}</h1>
+                    <p className="text-slate-400 mb-8 font-bold">{t('The spirits blocked the reveal.')}</p>
                     <button
                         onClick={() => {
                             audioManager.playBGM('');
@@ -31,9 +32,9 @@ export function ResultScreen() {
                         }}
                         className="w-full py-4 bg-white text-slate-950 rounded-2xl font-black transition-transform active:scale-95 shadow-xl uppercase"
                     >
-                        Try Again
+                        {t('Try Again')}
                     </button>
-                    <button onClick={() => window.location.reload()} className="mt-4 text-slate-500 font-bold uppercase text-xs tracking-widest">Quit to Menu</button>
+                    <button onClick={() => window.location.reload()} className="mt-4 text-slate-500 font-bold uppercase text-xs tracking-widest">{t('Quit to Menu')}</button>
                 </div>
             </div>
         );
@@ -51,8 +52,8 @@ export function ResultScreen() {
         <div className="absolute inset-0 z-50 flex flex-col items-center justify-center p-6 bg-slate-950/40 backdrop-blur-[2px] animate-in fade-in">
             <div className="bg-slate-900/90 backdrop-blur-xl border border-white/20 p-8 rounded-[48px] shadow-2xl max-w-sm w-full text-center scale-up-center animate-in zoom-in-95">
                 <div className="mb-6">
-                    <div className="text-yellow-400 text-xs font-black uppercase tracking-[0.3em] mb-2">Victory</div>
-                    <h2 className="text-5xl font-black text-white italic tracking-tighter">UNVEILED!</h2>
+                    <div className="text-yellow-400 text-xs font-black uppercase tracking-[0.3em] mb-2">{t('Victory')}</div>
+                    <h2 className="text-5xl font-black text-white italic tracking-tighter">{t('UNVEILED!')}</h2>
                 </div>
 
                 {/* Stars Display */}
@@ -67,7 +68,7 @@ export function ResultScreen() {
                 {/* Stats Summary */}
                 <div className="bg-slate-950/50 p-6 rounded-3xl mb-8 border border-slate-800">
                     <div className="flex justify-between items-center mb-1">
-                        <span className="text-slate-500 text-[10px] font-black uppercase">Area Revealed</span>
+                        <span className="text-slate-500 text-[10px] font-black uppercase">{t('Area Revealed')}</span>
                         <span className="text-white font-black">{Math.round(unlockedPercent * 100)}%</span>
                     </div>
                     <div className="h-2 bg-slate-800 rounded-full overflow-hidden">
@@ -81,11 +82,11 @@ export function ResultScreen() {
                             onClick={handleNextLevel}
                             className="w-full py-5 bg-yellow-400 text-slate-950 rounded-[28px] font-black transition-all shadow-xl shadow-yellow-400/20 active:scale-95 text-lg uppercase tracking-tighter"
                         >
-                            Next Artwork
+                            {t('Next Artwork')}
                         </button>
                     ) : (
                         <div className="w-full py-5 bg-slate-800 text-slate-400 rounded-[28px] font-black text-lg uppercase tracking-tighter shadow-inner">
-                            Sector Cleared
+                            {t('Sector Cleared')}
                         </div>
                     )}
 
@@ -97,7 +98,7 @@ export function ResultScreen() {
                             }}
                             className="py-4 bg-slate-800 text-white rounded-[24px] font-bold text-sm uppercase tracking-widest active:scale-95 transition-transform"
                         >
-                            Replay
+                            {t('Replay')}
                         </button>
                         <button
                             onClick={() => {
@@ -106,7 +107,7 @@ export function ResultScreen() {
                             }}
                             className="py-4 bg-slate-800 text-white rounded-[24px] font-bold text-sm uppercase tracking-widest active:scale-95 transition-transform"
                         >
-                            Gallery
+                            {t('Gallery')}
                         </button>
                     </div>
                 </div>

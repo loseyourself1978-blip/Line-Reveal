@@ -1,5 +1,6 @@
 import { useGame } from '../hooks/useGame';
 import { GALLERY_ITEMS } from '../data/gallery';
+import { t } from '../i18n';
 
 export function CollectionPage() {
     const { saveData, unlockGalleryItem, spendFragments, setStatus } = useGame();
@@ -21,16 +22,16 @@ export function CollectionPage() {
                             onClick={() => setStatus('welcome')}
                             className="bg-slate-800 hover:bg-slate-700 px-4 py-2 rounded-lg transition-colors border border-slate-700"
                         >
-                            ← Back
+                            {t('← Back')}
                         </button>
                         <h1 className="text-3xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-purple-600">
-                            Collection
+                            {t('Collection')}
                         </h1>
                     </div>
 
                     <div className="bg-slate-800 px-6 py-3 rounded-full border border-blue-500/30 flex items-center gap-2">
                         <span className="text-blue-400 font-bold text-xl">{fragments}</span>
-                        <span className="text-sm text-slate-400 uppercase tracking-wider">Fragments</span>
+                        <span className="text-sm text-slate-400 uppercase tracking-wider">{t('Fragments')}</span>
                     </div>
                 </header>
 
@@ -60,7 +61,7 @@ export function CollectionPage() {
                                     ) : (
                                         <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900">
                                             <div className="text-4xl mb-2">🔒</div>
-                                            <div className="text-sm text-slate-500">Locked</div>
+                                            <div className="text-sm text-slate-500">{t('Locked')}</div>
                                         </div>
                                     )}
 
@@ -93,7 +94,7 @@ export function CollectionPage() {
 
                                     {isUnlocked && (
                                         <div className="mt-2 text-xs text-blue-400 font-mono">
-                                            UNLOCKED
+                                            {t('UNLOCKED')}
                                         </div>
                                     )}
                                 </div>

@@ -2,6 +2,7 @@ import { useGame } from '../hooks/useGame';
 import { LEVELS } from '../data/levels';
 
 import { useState } from 'react';
+import { t } from '../i18n';
 
 export function ProfilePage({ onBack, isEmbedded }: { onBack: () => void, isEmbedded?: boolean }) {
     const { saveData } = useGame();
@@ -56,7 +57,7 @@ export function ProfilePage({ onBack, isEmbedded }: { onBack: () => void, isEmbe
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
                     </svg>
                 </button>
-                <h1 className="text-3xl font-black tracking-tighter uppercase">Player Profile</h1>
+                <h1 className="text-3xl font-black tracking-tighter uppercase">{t('Player Profile')}</h1>
             </header>
 
             <div className="max-w-md mx-auto space-y-8">
@@ -65,7 +66,7 @@ export function ProfilePage({ onBack, isEmbedded }: { onBack: () => void, isEmbe
                     <div className="relative z-10">
                         <div className="flex justify-between items-end mb-4">
                             <div>
-                                <h2 className="text-sm font-bold text-slate-400 uppercase tracking-widest">Global Progress</h2>
+                                <h2 className="text-sm font-bold text-slate-400 uppercase tracking-widest">{t('Global Progress')}</h2>
                                 <p className="text-4xl font-black">{completionRate}%</p>
                             </div>
                             <div className="text-right">
@@ -100,7 +101,7 @@ export function ProfilePage({ onBack, isEmbedded }: { onBack: () => void, isEmbe
                 {/* Achievements List */}
                 <div className="bg-slate-800/30 p-6 rounded-3xl border border-dashed border-slate-700">
                     <div className="flex justify-between items-center mb-6">
-                        <h3 className="font-bold">Achievements</h3>
+                        <h3 className="font-bold">{t('Achievements')}</h3>
                         <span className="text-emerald-400 text-sm font-black">{Object.keys(achievements || {}).length} / 8 🏆</span>
                     </div>
                     <div className="space-y-3">

@@ -3,6 +3,7 @@ import { ALL_BG_IMAGES } from '../data/levels';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { useGame } from '../hooks/useGame';
 import { WallpaperManager } from './WallpaperManager';
+import { t } from '../i18n';
 
 export function GalleryPage({ onBack, isEmbedded }: { onBack: () => void, isEmbedded?: boolean }) {
     const { saveData, unlockAchievement } = useGame();
@@ -196,7 +197,7 @@ export function GalleryPage({ onBack, isEmbedded }: { onBack: () => void, isEmbe
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
                         </svg>
                     </button>
-                    <h1 className="text-3xl font-black tracking-tighter">ART GALLERY</h1>
+                    <h1 className="text-3xl font-black tracking-tighter">{t('ART GALLERY')}</h1>
                 </div>
 
                 <div className="flex gap-2">
@@ -205,7 +206,7 @@ export function GalleryPage({ onBack, isEmbedded }: { onBack: () => void, isEmbe
                         className="bg-emerald-500 text-slate-950 text-xs font-black uppercase py-2 px-3 rounded-xl transition-colors flex items-center gap-1"
                     >
                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
-                        Wallpapers
+                        {t('Wallpapers')}
                     </button>
                     <button
                         onClick={() => {
@@ -274,7 +275,7 @@ export function GalleryPage({ onBack, isEmbedded }: { onBack: () => void, isEmbe
                         disabled={selectedBatch.length === 0}
                         className="bg-yellow-400 text-slate-950 font-black px-6 py-3 rounded-2xl disabled:opacity-50 transition-opacity"
                     >
-                        BATCH SAVE
+                        {t('BATCH SAVE')}
                     </button>
                 </div>
             )}
@@ -316,7 +317,7 @@ export function GalleryPage({ onBack, isEmbedded }: { onBack: () => void, isEmbe
                             onClick={() => setPreviewMode('lockscreen')}
                             className="w-full bg-slate-800 text-white p-4 rounded-2xl font-black text-center"
                         >
-                            WALLPAPER PREVIEW
+                            {t('WALLPAPER PREVIEW')}
                         </button>
                     </div>
                 </div>
@@ -392,7 +393,7 @@ export function GalleryPage({ onBack, isEmbedded }: { onBack: () => void, isEmbe
 
                     {/* Top tap hint */}
                     <div className="absolute top-safe mt-16 left-0 w-full text-center pointer-events-none">
-                        <span className="text-white/50 text-sm font-medium">Tap to go back</span>
+                        <span className="text-white/50 text-sm font-medium">{t('Tap to go back')}</span>
                     </div>
                 </div>
             )}
@@ -403,7 +404,7 @@ export function GalleryPage({ onBack, isEmbedded }: { onBack: () => void, isEmbe
                     <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
                     </svg>
-                    Saved to Album
+                    {t('Saved to Album')}
                 </div>
             )}
 

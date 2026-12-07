@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react';
 import { useGame } from '../hooks/useGame';
 import { CHAPTERS, BG_IMAGE_POOL } from '../data/levels';
 import { Share } from '@capacitor/share';
+import { t } from '../i18n';
 
 interface WallpaperManagerProps {
     onBack: () => void;
@@ -83,7 +84,7 @@ export function WallpaperManager({ onBack }: WallpaperManagerProps) {
                         Switch to {previewType === 'lock' ? 'Home' : 'Lock'} Screen
                     </button>
                     <button onClick={() => setPreviewImage(null)} className="p-4 bg-white text-black rounded-2xl font-black uppercase text-sm">
-                        Close
+                        {t('Close')}
                     </button>
                 </div>
             </div>
@@ -97,10 +98,10 @@ export function WallpaperManager({ onBack }: WallpaperManagerProps) {
                     <button onClick={onBack} className="p-2 bg-slate-900 rounded-xl">
                         <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" /></svg>
                     </button>
-                    <h1 className="text-2xl font-black tracking-tighter uppercase italic">Wallpapers</h1>
+                    <h1 className="text-2xl font-black tracking-tighter uppercase italic">{t('Wallpapers')}</h1>
                 </div>
                 <button onClick={handleBatchSave} className="px-4 py-2 bg-yellow-400 text-slate-950 rounded-xl font-bold text-xs uppercase tracking-widest active:scale-95 transition-transform">
-                    Batch Save
+                    {t('Batch Save')}
                 </button>
             </header>
 
@@ -141,7 +142,7 @@ export function WallpaperManager({ onBack }: WallpaperManagerProps) {
 
                             <div className="absolute bottom-4 left-4 right-4 p-3 bg-black/30 backdrop-blur-sm rounded-2xl border border-white/10">
                                 <div className="text-[10px] font-black uppercase text-white/60 tracking-widest mb-0.5">Artwork #{i + 1}</div>
-                                <div className="text-xs font-bold text-white truncate">Premium Collection</div>
+                                <div className="text-xs font-bold text-white truncate">{t('Premium Collection')}</div>
                             </div>
                         </div>
                     ))}
@@ -150,7 +151,7 @@ export function WallpaperManager({ onBack }: WallpaperManagerProps) {
                 {filteredArt.length === 0 && (
                     <div className="h-64 flex flex-col items-center justify-center text-slate-600">
                         <div className="text-4xl mb-4">🖼️</div>
-                        <p className="font-bold uppercase tracking-widest text-xs">No artworks revealed yet</p>
+                        <p className="font-bold uppercase tracking-widest text-xs">{t('No artworks revealed yet')}</p>
                     </div>
                 )}
             </div>

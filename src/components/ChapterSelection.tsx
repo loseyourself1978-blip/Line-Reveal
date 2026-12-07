@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useGame } from '../hooks/useGame';
 import { CHAPTERS, LEVELS } from '../data/levels';
 import { audioManager } from '../game/AudioManager';
+import { t } from '../i18n';
 
 export function ChapterSelection({ onBack, isEmbedded }: { onBack: () => void, isEmbedded?: boolean }) {
     const { saveData, startGame } = useGame();
@@ -48,7 +49,7 @@ export function ChapterSelection({ onBack, isEmbedded }: { onBack: () => void, i
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
                         </svg>
                     </button>
-                    <h1 className="text-3xl font-black tracking-tighter uppercase">Art Chapters</h1>
+                    <h1 className="text-3xl font-black tracking-tighter uppercase">{t('Art Chapters')}</h1>
                 </header>
 
                 <div className="space-y-6 max-w-lg mx-auto pb-12">
@@ -73,7 +74,7 @@ export function ChapterSelection({ onBack, isEmbedded }: { onBack: () => void, i
                                     <div className="flex items-center justify-between">
                                         <p className="text-slate-400 text-xs">{ch.description}</p>
                                         <div className="flex flex-col items-end">
-                                            <span className="text-[10px] font-bold text-slate-500 uppercase">Progress</span>
+                                            <span className="text-[10px] font-bold text-slate-500 uppercase">{t('Progress')}</span>
                                             <span className="text-sm font-black">{unlockedInChapter}/{chapterLevels.length}</span>
                                         </div>
                                     </div>
@@ -113,7 +114,7 @@ export function ChapterSelection({ onBack, isEmbedded }: { onBack: () => void, i
                     </button>
                     <div>
                         <h1 className="text-xl font-black tracking-tighter uppercase">{currentChapter.title}</h1>
-                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">Select Artwork</p>
+                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">{t('Select Artwork')}</p>
                     </div>
                 </div>
             </header>

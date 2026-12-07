@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useGame } from '../hooks/useGame';
 import { LivesDisplay } from './LivesDisplay';
+import { t } from '../i18n';
 
 export function HUD() {
     const { status, currentLevel, unlockedPercent, setStatus } = useGame();
@@ -17,7 +18,7 @@ export function HUD() {
                     onClick={() => setShowExitConfirm(true)}
                     className="px-3 py-1 bg-black/40 hover:bg-red-500/60 text-white rounded-full border border-white/10 transition-colors text-xs uppercase tracking-widest"
                 >
-                    Exit
+                    {t('Exit')}
                 </button>
 
                 {/* 右侧：命数显示（右上角） */}
@@ -28,8 +29,8 @@ export function HUD() {
             {showExitConfirm && (
                 <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-[100] flex flex-col items-center justify-center p-6 text-white pointer-events-auto">
                     <div className="bg-slate-900 border border-white/20 p-8 rounded-[40px] shadow-2xl max-w-sm w-full text-center">
-                        <h2 className="text-2xl font-black mb-4 uppercase tracking-tighter text-white">Exit Game?</h2>
-                        <p className="text-slate-400 mb-8 font-bold">Are you sure to exit the game?</p>
+                        <h2 className="text-2xl font-black mb-4 uppercase tracking-tighter text-white">{t('Exit Game?')}</h2>
+                        <p className="text-slate-400 mb-8 font-bold">{t('Are you sure to exit the game?')}</p>
                         <div className="flex gap-4">
                             <button
                                 onClick={() => {
@@ -38,13 +39,13 @@ export function HUD() {
                                 }}
                                 className="flex-1 py-4 bg-red-500 text-white rounded-2xl font-black transition-transform active:scale-95 shadow-xl uppercase"
                             >
-                                Yes
+                                {t('Yes')}
                             </button>
                             <button
                                 onClick={() => setShowExitConfirm(false)}
                                 className="flex-1 py-4 bg-slate-800 text-white rounded-2xl font-black transition-transform active:scale-95 uppercase"
                             >
-                                No
+                                {t('No')}
                             </button>
                         </div>
                     </div>

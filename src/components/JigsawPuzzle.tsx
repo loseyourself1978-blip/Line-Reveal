@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useGame } from '../hooks/useGame';
 import { audioManager } from '../game/AudioManager';
+import { t } from '../i18n';
 
 interface Piece {
     id: number;
@@ -144,16 +145,16 @@ export function JigsawPuzzle({ onBack }: { onBack: () => void }) {
                     </svg>
                 </button>
                 <div className="text-center">
-                    <div className="text-[10px] text-white/60 font-black uppercase tracking-[0.2em]">Puzzle Solve</div>
-                    <div className="text-2xl font-black text-white italic tracking-tighter drop-shadow-lg uppercase">Jigsaw Mode</div>
+                    <div className="text-[10px] text-white/60 font-black uppercase tracking-[0.2em]">{t('Puzzle Solve')}</div>
+                    <div className="text-2xl font-black text-white italic tracking-tighter drop-shadow-lg uppercase">{t('Jigsaw Mode')}</div>
                 </div>
             </header>
 
             <div className="relative z-10 flex-1 flex flex-col items-center justify-center p-6 overflow-hidden">
                 {isWon && (
                     <div className="mb-6 text-center animate-in Math.random().toString(36).substr(2, 9) glide-in-from-bottom-4 fade-in">
-                        <h2 className="text-4xl font-black text-yellow-400 uppercase tracking-tighter italic drop-shadow-2xl">Masterpiece!</h2>
-                        <p className="text-sm text-white font-bold tracking-widest uppercase opacity-80">Puzzle Completed</p>
+                        <h2 className="text-4xl font-black text-yellow-400 uppercase tracking-tighter italic drop-shadow-2xl">{t('Masterpiece!')}</h2>
+                        <p className="text-sm text-white font-bold tracking-widest uppercase opacity-80">{t('Puzzle Completed')}</p>
                     </div>
                 )}
 

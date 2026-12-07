@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Preferences } from '@capacitor/preferences';
 import { useGame } from '../hooks/useGame';
 import { audioManager } from '../game/AudioManager';
+import { t } from '../i18n';
 
 export function SettingsPage({ onBack, isEmbedded }: { onBack: () => void, isEmbedded?: boolean }) {
     const { saveData, updateSettings } = useGame();
@@ -41,16 +42,16 @@ export function SettingsPage({ onBack, isEmbedded }: { onBack: () => void, isEmb
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
                     </svg>
                 </button>
-                <h1 className="text-3xl font-black tracking-tighter uppercase italic">Settings</h1>
+                <h1 className="text-3xl font-black tracking-tighter uppercase italic">{t('Settings')}</h1>
             </header>
 
             <div className="space-y-10 max-w-lg mx-auto">
                 {/* Audio & Haptics */}
                 <div className="space-y-4">
-                    <h2 className="text-xs font-black text-slate-500 uppercase tracking-widest ml-4">Audio & Feedback</h2>
+                    <h2 className="text-xs font-black text-slate-500 uppercase tracking-widest ml-4">{t('Audio & Feedback')}</h2>
                     <div className="bg-slate-800/50 rounded-[32px] border border-slate-700/50 p-6 space-y-6">
                         <div className="flex items-center justify-between">
-                            <span className="font-bold">Background Music</span>
+                            <span className="font-bold">{t('Background Music')}</span>
                             <button
                                 onClick={() => handleToggle('audio')}
                                 className={`w-14 h-8 rounded-full transition-colors relative ${settings.audio ? 'bg-yellow-400' : 'bg-slate-700'}`}
@@ -59,7 +60,7 @@ export function SettingsPage({ onBack, isEmbedded }: { onBack: () => void, isEmb
                             </button>
                         </div>
                         <div className="flex items-center justify-between">
-                            <span className="font-bold">Match-3 Sound</span>
+                            <span className="font-bold">{t('Match-3 Sound')}</span>
                             <button
                                 onClick={() => handleToggle('match3Audio')}
                                 className={`w-14 h-8 rounded-full transition-colors relative ${settings.match3Audio ? 'bg-emerald-400' : 'bg-slate-700'}`}
@@ -68,7 +69,7 @@ export function SettingsPage({ onBack, isEmbedded }: { onBack: () => void, isEmb
                             </button>
                         </div>
                         <div className="flex items-center justify-between">
-                            <span className="font-bold">Haptic Feedback</span>
+                            <span className="font-bold">{t('Haptic Feedback')}</span>
                             <button
                                 onClick={() => handleToggle('haptic')}
                                 className={`w-14 h-8 rounded-full transition-colors relative ${settings.haptic ? 'bg-blue-400' : 'bg-slate-700'}`}
@@ -81,11 +82,11 @@ export function SettingsPage({ onBack, isEmbedded }: { onBack: () => void, isEmb
 
                 {/* Game Mechanics */}
                 <div className="space-y-4">
-                    <h2 className="text-xs font-black text-slate-500 uppercase tracking-widest ml-4">Game Mechanics (Classic)</h2>
+                    <h2 className="text-xs font-black text-slate-500 uppercase tracking-widest ml-4">{t('Game Mechanics (Classic)')}</h2>
                     <div className="bg-slate-800/50 rounded-[32px] border border-slate-700/50 p-8 space-y-10">
                         <div>
                             <div className="flex justify-between items-end mb-4">
-                                <label className="text-sm font-bold text-white uppercase tracking-tight">Spirit Speed</label>
+                                <label className="text-sm font-bold text-white uppercase tracking-tight">{t('Spirit Speed')}</label>
                                 <span className="text-xs font-black text-yellow-400">LEVEL {settings.spiritSpeed}</span>
                             </div>
                             <div className="grid grid-cols-3 gap-2">
@@ -103,7 +104,7 @@ export function SettingsPage({ onBack, isEmbedded }: { onBack: () => void, isEmb
 
                         <div>
                             <div className="flex justify-between items-end mb-4">
-                                <label className="text-sm font-bold text-white uppercase tracking-tight">Fog Density</label>
+                                <label className="text-sm font-bold text-white uppercase tracking-tight">{t('Fog Density')}</label>
                                 <span className="text-xs font-black text-blue-400">LEVEL {settings.fogDensity}</span>
                             </div>
                             <div className="grid grid-cols-3 gap-2">
@@ -123,10 +124,10 @@ export function SettingsPage({ onBack, isEmbedded }: { onBack: () => void, isEmb
 
                 {/* Line Visuals */}
                 <div className="space-y-4">
-                    <h2 className="text-xs font-black text-slate-500 uppercase tracking-widest ml-4">Visuals</h2>
+                    <h2 className="text-xs font-black text-slate-500 uppercase tracking-widest ml-4">{t('Visuals')}</h2>
                     <div className="bg-slate-800/50 rounded-[32px] border border-slate-700/50 p-8 space-y-10">
                         <div>
-                            <span className="block text-sm font-bold mb-4 uppercase tracking-tight">Line Color</span>
+                            <span className="block text-sm font-bold mb-4 uppercase tracking-tight">{t('Line Color')}</span>
                             <div className="flex gap-4">
                                 {['#facc15', '#f87171', '#60a5fa', '#4ade80', '#ffffff'].map(c => (
                                     <button
@@ -161,10 +162,10 @@ export function SettingsPage({ onBack, isEmbedded }: { onBack: () => void, isEmb
                         }}
                         className="w-full p-5 rounded-[28px] border-2 border-red-500/20 bg-red-500/5 text-red-500 font-black text-sm uppercase tracking-widest active:scale-95 transition-transform"
                     >
-                        Reset All Progress
+                        {t('Reset All Progress')}
                     </button>
                     <p className="text-center text-slate-600 text-[10px] mt-10 uppercase font-bold tracking-widest">
-                        Line Reveal Premium Edition v1.1.0
+                        Line Reveal v1.2.0
                     </p>
                 </div>
             </div>
