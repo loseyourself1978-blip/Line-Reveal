@@ -172,13 +172,78 @@ export class AudioManager {
      * v1.5.0: Pinball Reveal 专属音效
      * 复用已有音效文件（无专属文件时降级处理）
      */
+    // ─── Pinball SFX through Web Audio ───────────────────────────────
+    // A new <audio> element per brick hit costs several ms each on iOS (one media player per sound);
+    // with 30+ balls that is dozens per frame and the game drops to ~10 fps. Decoded buffers played
+    // through one AudioContext are cheap, and each sound is rate-limited with a cap on overlapping voices.
+    private actx: AudioContext | null = null;
+    private sfxBuffers = new Map<string, AudioBuffer>();
+    private sfxLoading = new Set<string>();
+    private sfxLast = new Map<string, number>();
+    private sfxVoices = 0;
+    private static readonly SFX_MIN_GAP_MS = 60;
+    private static readonly SFX_MAX_VOICES = 6;
+    private lastHaptic = 0;
+
+    private audioCtx(): AudioContext | null {
+        if (this.actx) return this.actx;
+        const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (!Ctor) return null;
+        try { this.actx = new Ctor(); } catch { return null; }
+        // iOS starts the context suspended until a touch; resume on every touch (cheap when already running)
+        const unlock = () => { if (this.actx && this.actx.state !== 'running') this.actx.resume().catch(() => {}); };
+        ['touchend', 'pointerup', 'click'].forEach(ev => window.addEventListener(ev, unlock, { passive: true }));
+        return this.actx;
+    }
+
+    private loadSfx(src: string) {
+        if (this.sfxBuffers.has(src) || this.sfxLoading.has(src)) return;
+        const ctx = this.audioCtx();
+        if (!ctx) return;
+        this.sfxLoading.add(src);
+        fetch(new URL(src, window.location.origin).href)
+            .then(r => r.arrayBuffer())
+            .then(b => ctx.decodeAudioData(b))
+            .then(buf => { this.sfxBuffers.set(src, buf); })
+            .catch(() => {})
+            .finally(() => this.sfxLoading.delete(src));
+    }
+
+    /** Decode the Pinball sounds ahead of time (called when a Pinball level starts). */
+    public preloadPinballSFX() {
+        ['/assets/sfx_collision.mp3', '/assets/sfx_wow.mp3', '/assets/sfx_match_success.mp3'].forEach(s => this.loadSfx(s));
+    }
+
+    private playSfx(src: string, vol: number) {
+        const now = performance.now();
+        const key = src + vol;
+        if (now - (this.sfxLast.get(key) ?? -1e9) < AudioManager.SFX_MIN_GAP_MS) return;
+        if (this.sfxVoices >= AudioManager.SFX_MAX_VOICES) return;
+        const ctx = this.audioCtx();
+        const buf = this.sfxBuffers.get(src);
+        if (!ctx || !buf) { this.loadSfx(src); return; }
+        if (ctx.state !== 'running') { ctx.resume().catch(() => {}); return; }
+        this.sfxLast.set(key, now);
+        const s = ctx.createBufferSource();
+        const g = ctx.createGain();
+        s.buffer = buf;
+        g.gain.value = vol;
+        s.connect(g).connect(ctx.destination);
+        this.sfxVoices++;
+        s.onended = () => { this.sfxVoices = Math.max(0, this.sfxVoices - 1); s.disconnect(); g.disconnect(); };
+        s.start();
+    }
+
+    /** Haptics go over the native bridge; at most one every 90 ms. */
+    public hapticThrottled(style: ImpactStyle) {
+        const now = performance.now();
+        if (now - this.lastHaptic < 90) return;
+        this.lastHaptic = now;
+        Haptics.impact({ style }).catch(() => {});
+    }
+
     public playPinballSFX(type: 'paddle_hit' | 'brick_hit' | 'brick_crack' | 'explosion' | 'spirit_release' | 'spirit_hit' | 'bonus' | 'ball_lost' | 'win' | 'lose') {
-        const getUrl = (s: string) => new URL(s, window.location.origin).href;
-        const play = (src: string, vol = 0.6) => {
-            const a = new Audio(getUrl(src));
-            a.volume = vol;
-            a.play().catch(() => {});
-        };
+        const play = (src: string, vol = 0.6) => this.playSfx(src, vol);
 
         switch (type) {
             case 'paddle_hit':
@@ -192,7 +257,7 @@ export class AudioManager {
                 break;
             case 'explosion':
                 play('/assets/sfx_collision.mp3', 0.8);
-                this.triggerHaptic();
+                this.hapticThrottled(ImpactStyle.Heavy);
                 break;
             case 'spirit_release':
                 play('/assets/sfx_wow.mp3', 0.5);

@@ -13,7 +13,7 @@
 
 import { generateBrickLayout, calcRevealedPercent, type BrickDef, type BrickType } from './BrickLayout';
 import { audioManager } from './AudioManager';
-import { Haptics, ImpactStyle } from '@capacitor/haptics';
+import { ImpactStyle } from '@capacitor/haptics';
 
 // ─── 类型定义 ───────────────────────────────────────────
 
@@ -177,6 +177,15 @@ export class PinballEngine {
     private brickGrid: (BrickDef | undefined)[] = [];
     private imgCrop = { sx: 0, sy: 0, sw: 1, sh: 1 };
 
+    // v1.2 performance: cached layers instead of redrawing everything every frame
+    private bgLayer: HTMLCanvasElement | null = null;          // blurred, darkened background (drawn once)
+    private brickLayer: HTMLCanvasElement | null = null;       // bricks + revealed image pieces (only changed cells redrawn)
+    private brickSnap: Int16Array | null = null;               // per brick: -1 revealed, else hp (to find changed cells)
+    private brickSnapFor: BrickDef[] | null = null;
+    private ballSprites = new Map<string, HTMLCanvasElement>(); // per tier+radius: glowing ball
+    private trailDot: HTMLCanvasElement | null = null;
+    private revealDirty = false;                               // recount revealed % once per frame, not per hit
+
     constructor(config: PinballEngineConfig) {
         this.config = config;
         this.canvasW = config.canvasW;
@@ -202,6 +211,7 @@ export class PinballEngine {
         this.brickAreaH = Math.floor(this.canvasH * 0.70);
         this.brickW = Math.floor(this.canvasW / this.gridW);
         this.brickH = Math.floor(this.brickAreaH / this.gridH);
+        audioManager.preloadPinballSFX();
     }
 
     /** 绑定 Canvas 并加载背景图 */
@@ -569,6 +579,16 @@ export class PinballEngine {
         });
 
         this._mergeBalls();
+
+        // v1.2 perf: revealed % and the win check once per frame
+        if (this.revealDirty) {
+            this.revealDirty = false;
+            this._updateRevealedPercent();
+            if (this.revealedPercent >= this.config.unlockThreshold && !this.gameEnded) {
+                this._triggerWon();
+                return;
+            }
+        }
         // 清理已失效的球，避免数组无限增长
         if (this.balls.length > MAX_BALLS * 2) this.balls = this.balls.filter(b => b.active);
 
@@ -688,12 +708,8 @@ export class PinballEngine {
                 this._explodeBrick(brick);
             }
 
-            this._updateRevealedPercent();
-
-            // 检查通关
-            if (this.revealedPercent >= this.config.unlockThreshold && !this.gameEnded) {
-                this._triggerWon();
-            }
+            // v1.2 perf: counted once per frame in _update (was a full recount + React update per hit)
+            this.revealDirty = true;
         }
     }
 
@@ -714,7 +730,7 @@ export class PinballEngine {
                 }
             }
         }
-        this._updateRevealedPercent();
+        this.revealDirty = true;
     }
 
     private _dropPowerUp(brick: BrickDef) {
@@ -886,8 +902,21 @@ export class PinballEngine {
         // 清空
         ctx.clearRect(0, 0, W, H);
 
-        // 背景图（全画面模糊版，保持原始比例，添加黑边）
+        // 背景图（全画面模糊版）— v1.2 perf: blurred once into bgLayer, then one drawImage per frame
         if (this.bgImageLoaded && this.bgImage) {
+            if (!this.bgLayer) this.bgLayer = this._renderBgLayer();
+            ctx.drawImage(this.bgLayer, 0, 0);
+        }
+
+        this._drawFrameTail(ctx, W, H);
+    }
+
+    private _renderBgLayer(): HTMLCanvasElement {
+        const W = this.canvasW, H = this.canvasH;
+        const layer = document.createElement('canvas');
+        layer.width = W; layer.height = H;
+        const ctx = layer.getContext('2d')!;
+        if (this.bgImage) {
             ctx.save();
             ctx.filter = 'blur(4px) brightness(0.35)';
 
@@ -922,7 +951,10 @@ export class PinballEngine {
             ctx.filter = 'none';
             ctx.restore();
         }
+        return layer;
+    }
 
+    private _drawFrameTail(ctx: CanvasRenderingContext2D, W: number, H: number) {
         // 绘制砖块
         this._drawBricks(ctx);
 
@@ -942,11 +974,11 @@ export class PinballEngine {
         this._drawSpirits(ctx);
 
         // 绘制弹球（含光痕）
-        this.balls.forEach(ball => {
-            if (!ball.active) return;
-            this._drawBallTrail(ctx, ball);
-            this._drawBall(ctx, ball);
-        });
+        // v1.2 perf: with many balls, draw every 2nd/3rd trail point
+        const live = this.balls.filter(b => b.active);
+        const trailStep = live.length > 20 ? 3 : live.length > 8 ? 2 : 1;
+        for (const ball of live) this._drawBallTrail(ctx, ball, trailStep);
+        for (const ball of live) this._drawBall(ctx, ball);
 
         // 绘制挡板
         this._drawPaddle(ctx);
@@ -973,105 +1005,137 @@ export class PinballEngine {
     }
 
     private _drawBricks(ctx: CanvasRenderingContext2D) {
-        for (const brick of this.bricks) {
-            if (brick.revealed) {
-                // 已消除的砖块：显示底图片段
-                if (this.bgImageLoaded && this.bgImage && this.offscreenCanvas) {
-                    const c = this.imgCrop;
-                    const srcW = c.sw / this.gridW;
-                    const srcH = c.sh / this.gridH;
-                    const srcX = c.sx + brick.gridX * srcW;
-                    const srcY = c.sy + brick.gridY * srcH;
-                    ctx.drawImage(
-                        this.offscreenCanvas,
-                        srcX, srcY, srcW, srcH,
-                        brick.gridX * this.brickW, brick.gridY * this.brickH,
-                        this.brickW, this.brickH
-                    );
-                }
-                continue;
+        // v1.2 perf: bricks live in a cached layer; only cells whose state changed are repainted
+        this._syncBrickLayer();
+        if (this.brickLayer) ctx.drawImage(this.brickLayer, 0, 0);
+    }
+
+    private _syncBrickLayer() {
+        const n = this.bricks.length;
+        if (n === 0) return;
+        if (!this.brickLayer) {
+            this.brickLayer = document.createElement('canvas');
+            this.brickLayer.width = this.canvasW;
+            this.brickLayer.height = this.canvasH;
+        }
+        const lctx = this.brickLayer.getContext('2d');
+        if (!lctx) return;
+        const full = this.brickSnapFor !== this.bricks || !this.brickSnap || this.brickSnap.length !== n;
+        if (full) {
+            this.brickSnap = new Int16Array(n);
+            this.brickSnapFor = this.bricks;
+            lctx.clearRect(0, 0, this.canvasW, this.canvasH);
+        }
+        const snap = this.brickSnap!;
+        for (let i = 0; i < n; i++) {
+            const b = this.bricks[i];
+            const st = b.revealed ? -1 : b.hp;
+            if (!full && snap[i] === st) continue;
+            snap[i] = st;
+            if (!full) lctx.clearRect(b.gridX * this.brickW, b.gridY * this.brickH, this.brickW, this.brickH);
+            this._paintBrickCell(lctx, b);
+        }
+    }
+
+    private _paintBrickCell(ctx: CanvasRenderingContext2D, brick: BrickDef) {
+        if (brick.revealed) {
+            // 已消除的砖块：显示底图片段
+            if (this.bgImageLoaded && this.bgImage && this.offscreenCanvas) {
+                const c = this.imgCrop;
+                const srcW = c.sw / this.gridW;
+                const srcH = c.sh / this.gridH;
+                const srcX = c.sx + brick.gridX * srcW;
+                const srcY = c.sy + brick.gridY * srcH;
+                ctx.drawImage(
+                    this.offscreenCanvas,
+                    srcX, srcY, srcW, srcH,
+                    brick.gridX * this.brickW, brick.gridY * this.brickH,
+                    this.brickW, this.brickH
+                );
             }
+            return;
+        }
 
-            const x = brick.gridX * this.brickW;
-            const y = brick.gridY * this.brickH;
-            const w = this.brickW - 1;
-            const h = this.brickH - 1;
+        const x = brick.gridX * this.brickW;
+        const y = brick.gridY * this.brickH;
+        const w = this.brickW - 1;
+        const h = this.brickH - 1;
 
-            ctx.save();
-            // v1.2 马赛克砖：用该格平均色，带立体倒角；特殊砖叠加颜色描边和光晕
-            if (brick.color) {
-                ctx.fillStyle = brick.color;
-                ctx.fillRect(x, y, w + 1, h + 1);
-                ctx.fillStyle = 'rgba(255,255,255,0.22)';
-                ctx.fillRect(x, y, w + 1, 2);
-                ctx.fillRect(x, y, 2, h + 1);
-                ctx.fillStyle = 'rgba(0,0,0,0.18)';
-                ctx.fillRect(x, y + h - 1, w + 1, 2);
-                ctx.fillRect(x + w - 1, y, 2, h + 1);
-                if (brick.type !== 'standard') {
-                    const glow = this._brickBorderColor(brick.type);
-                    ctx.shadowColor = glow; ctx.shadowBlur = 8;
-                    ctx.strokeStyle = glow; ctx.lineWidth = 2.5;
-                    ctx.strokeRect(x + 1.5, y + 1.5, w - 2, h - 2);
-                    if (brick.type === 'bonus') {
-                        ctx.fillStyle = 'rgba(250,204,21,0.55)';
-                        ctx.fillRect(x + 2, y + 2, w - 3, h - 3);
-                    }
+        ctx.save();
+        // v1.2 马赛克砖：用该格平均色，带立体倒角；特殊砖叠加颜色描边和光晕
+        if (brick.color) {
+            ctx.fillStyle = brick.color;
+            ctx.fillRect(x, y, w + 1, h + 1);
+            ctx.fillStyle = 'rgba(255,255,255,0.22)';
+            ctx.fillRect(x, y, w + 1, 2);
+            ctx.fillRect(x, y, 2, h + 1);
+            ctx.fillStyle = 'rgba(0,0,0,0.18)';
+            ctx.fillRect(x, y + h - 1, w + 1, 2);
+            ctx.fillRect(x + w - 1, y, 2, h + 1);
+            if (brick.type !== 'standard') {
+                const glow = this._brickBorderColor(brick.type);
+                ctx.shadowColor = glow; ctx.shadowBlur = 8;
+                ctx.strokeStyle = glow; ctx.lineWidth = 2.5;
+                ctx.strokeRect(x + 1.5, y + 1.5, w - 2, h - 2);
+                if (brick.type === 'bonus') {
+                    ctx.fillStyle = 'rgba(250,204,21,0.55)';
+                    ctx.fillRect(x + 2, y + 2, w - 3, h - 3);
                 }
-                if (brick.type === 'tough' && brick.hp > 1) {
-                    ctx.shadowBlur = 0;
-                    ctx.fillStyle = '#fff';
-                    ctx.font = `bold ${Math.min(w, h) * 0.55}px system-ui`;
-                    ctx.textAlign = 'center';
-                    ctx.textBaseline = 'middle';
-                    ctx.fillText(String(brick.hp), x + w / 2, y + h / 2);
-                }
-                ctx.restore();
-                continue;
             }
-            // 砖块底色（不透明，遮住背景）
-            switch (brick.type) {
-                case 'standard':
-                    ctx.fillStyle = 'rgba(139,92,246,0.85)'; // 紫色半透明但不透背景
-                    break;
-                case 'tough':
-                    ctx.fillStyle = 'rgba(59,130,246,0.9)'; // 蓝色高亮
-                    break;
-                case 'spirit_guard':
-                    ctx.fillStyle = 'rgba(251,146,60,0.9)'; // 橙色
-                    ctx.shadowColor = '#FB923C';
-                    ctx.shadowBlur = 8;
-                    break;
-                case 'explosive':
-                    ctx.fillStyle = 'rgba(239,68,68,0.9)'; // 红色
-                    break;
-                case 'shield':
-                    ctx.fillStyle = 'rgba(148,163,184,0.85)'; // 灰色
-                    break;
-                case 'bonus':
-                    ctx.fillStyle = 'rgba(250,204,21,0.9)'; // 金色
-                    ctx.shadowColor = '#FACC15';
-                    ctx.shadowBlur = 6;
-                    break;
-            }
-            ctx.fillRect(x, y, w, h);
-
-            // 边框
-            ctx.strokeStyle = this._brickBorderColor(brick.type);
-            ctx.lineWidth = 1;
-            ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
-
-            // Tough 砖块显示 HP 数字
             if (brick.type === 'tough' && brick.hp > 1) {
-                ctx.fillStyle = '#93C5FD';
+                ctx.shadowBlur = 0;
+                ctx.fillStyle = '#fff';
                 ctx.font = `bold ${Math.min(w, h) * 0.55}px system-ui`;
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
                 ctx.fillText(String(brick.hp), x + w / 2, y + h / 2);
             }
-
             ctx.restore();
+            return;
         }
+        // 砖块底色（不透明，遮住背景）
+        switch (brick.type) {
+            case 'standard':
+                ctx.fillStyle = 'rgba(139,92,246,0.85)'; // 紫色半透明但不透背景
+                break;
+            case 'tough':
+                ctx.fillStyle = 'rgba(59,130,246,0.9)'; // 蓝色高亮
+                break;
+            case 'spirit_guard':
+                ctx.fillStyle = 'rgba(251,146,60,0.9)'; // 橙色
+                ctx.shadowColor = '#FB923C';
+                ctx.shadowBlur = 8;
+                break;
+            case 'explosive':
+                ctx.fillStyle = 'rgba(239,68,68,0.9)'; // 红色
+                break;
+            case 'shield':
+                ctx.fillStyle = 'rgba(148,163,184,0.85)'; // 灰色
+                break;
+            case 'bonus':
+                ctx.fillStyle = 'rgba(250,204,21,0.9)'; // 金色
+                ctx.shadowColor = '#FACC15';
+                ctx.shadowBlur = 6;
+                break;
+        }
+        ctx.fillRect(x, y, w, h);
+
+        // 边框
+        ctx.strokeStyle = this._brickBorderColor(brick.type);
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+
+        // Tough 砖块显示 HP 数字
+        if (brick.type === 'tough' && brick.hp > 1) {
+            ctx.fillStyle = '#93C5FD';
+            ctx.font = `bold ${Math.min(w, h) * 0.55}px system-ui`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(String(brick.hp), x + w / 2, y + h / 2);
+        }
+
+        ctx.restore();
+
     }
 
     private _brickBorderColor(type: BrickType): string {
@@ -1086,36 +1150,55 @@ export class PinballEngine {
         }
     }
 
-    private _drawBallTrail(ctx: CanvasRenderingContext2D, ball: Ball) {
-        if (ball.trail.length < 2) return;
-        ctx.save();
-        for (let i = 1; i < ball.trail.length; i++) {
-            const alpha = i / ball.trail.length * 0.6;
-            const r = ball.radius * (i / ball.trail.length) * 0.8;
-            ctx.beginPath();
-            ctx.arc(ball.trail[i].x, ball.trail[i].y, r, 0, Math.PI * 2);
-            ctx.fillStyle = `rgba(255,255,180,${alpha})`;
-            ctx.fill();
+    private _drawBallTrail(ctx: CanvasRenderingContext2D, ball: Ball, step: number) {
+        // v1.2 perf: one pre-drawn soft dot scaled per point (no per-point colour strings or paths)
+        const n = ball.trail.length;
+        if (n < 2) return;
+        if (!this.trailDot) {
+            const d = document.createElement('canvas'); d.width = d.height = 32;
+            const c = d.getContext('2d')!;
+            c.fillStyle = 'rgb(255,255,180)';
+            c.beginPath(); c.arc(16, 16, 15.5, 0, Math.PI * 2); c.fill();
+            this.trailDot = d;
         }
-        ctx.restore();
+        for (let i = n - 1; i >= 1; i -= step) {
+            const k = i / n;
+            const r = ball.radius * k * 0.8;
+            if (r < 0.5) continue;
+            ctx.globalAlpha = k * 0.6;
+            ctx.drawImage(this.trailDot, ball.trail[i].x - r, ball.trail[i].y - r, r * 2, r * 2);
+        }
+        ctx.globalAlpha = 1;
+    }
+
+    private _ballSprite(tier: number, radius: number): HTMLCanvasElement {
+        const key = tier + '_' + radius;
+        let sp = this.ballSprites.get(key);
+        if (sp) return sp;
+        const blur = 8 + tier * 4;
+        const pad = Math.ceil(blur * 1.5);
+        const size = Math.ceil((radius + pad) * 2);
+        sp = document.createElement('canvas'); sp.width = sp.height = size;
+        const c = sp.getContext('2d')!;
+        const cx = size / 2, cy = size / 2;
+        const col = TIER_COLORS[tier] ?? '#FDE68A';
+        const grad = c.createRadialGradient(cx - radius * 0.3, cy - radius * 0.3, 1, cx, cy, radius);
+        grad.addColorStop(0, '#FFFFFF');
+        grad.addColorStop(1, col);
+        c.beginPath();
+        c.arc(cx, cy, radius, 0, Math.PI * 2);
+        c.fillStyle = grad;
+        c.shadowColor = col;
+        c.shadowBlur = blur;
+        c.fill();
+        this.ballSprites.set(key, sp);
+        return sp;
     }
 
     private _drawBall(ctx: CanvasRenderingContext2D, ball: Ball) {
-        ctx.save();
-        const grad = ctx.createRadialGradient(
-            ball.pos.x - ball.radius * 0.3, ball.pos.y - ball.radius * 0.3, 1,
-            ball.pos.x, ball.pos.y, ball.radius
-        );
-        const col = TIER_COLORS[ball.tier] ?? '#FDE68A';
-        grad.addColorStop(0, '#FFFFFF');
-        grad.addColorStop(1, col);
-        ctx.beginPath();
-        ctx.arc(ball.pos.x, ball.pos.y, ball.radius, 0, Math.PI * 2);
-        ctx.fillStyle = grad;
-        ctx.shadowColor = col;
-        ctx.shadowBlur = 8 + ball.tier * 4;
-        ctx.fill();
-        ctx.restore();
+        // v1.2 perf: glow + gradient drawn once per tier into a sprite
+        const sp = this._ballSprite(ball.tier, ball.radius);
+        ctx.drawImage(sp, ball.pos.x - sp.width / 2, ball.pos.y - sp.height / 2);
     }
 
     private _drawPaddle(ctx: CanvasRenderingContext2D) {
@@ -1188,10 +1271,9 @@ export class PinballEngine {
 
     // ─── Haptic ──────────────────────────────────────────
 
-    private async _tryHaptic(style: ImpactStyle) {
-        try {
-            await Haptics.impact({ style });
-        } catch (_) { /* 模拟器/浏览器忽略 */ }
+    private _tryHaptic(style: ImpactStyle) {
+        // v1.2 perf: native bridge call, rate-limited (many balls = many hits per frame)
+        audioManager.hapticThrottled(style);
     }
 
     // ─── 公开 Getters ────────────────────────────────────

@@ -209,7 +209,9 @@ def avail():
 # ---------- E. build ----------
 def attach(build):
     vid = editable_version()
-    b = [b for b in asc.get_all("/v1/builds", params={"filter[app]": APP, "filter[version]": build, "filter[preReleaseVersion.version]": VERSION})]
+    d = asc.req("GET", "/v1/builds", params={"filter[app]": APP, "filter[version]": build, "include": "preReleaseVersion", "limit": 50})
+    pre = {i["id"]: i["attributes"]["version"] for i in d.get("included", []) if i["type"] == "preReleaseVersions"}
+    b = [b for b in d["data"] if pre.get((b["relationships"]["preReleaseVersion"].get("data") or {}).get("id")) == VERSION]
     if not b: print("build", build, "not found"); return
     b = b[0]; print("build", build, b["attributes"]["processingState"])
     step("export compliance", lambda: asc.req("PATCH", f"/v1/builds/{b['id']}", {"data": {"type": "builds", "id": b["id"], "attributes": {"usesNonExemptEncryption": False}}}) and None)
