@@ -142,6 +142,7 @@ export function PinballGame({ onBack }: PinballGameProps) {
 
         engine.init(canvasRef);
         engineRef.current = engine;
+        (window as unknown as { __pinball?: PinballEngine }).__pinball = engine;
         setBallsLeft(levelCfg.initialBalls);
         setTimeLeft(levelCfg.timeLimit);
 

@@ -29,6 +29,13 @@ export interface Ball {
     radius: number;   // 默认 8
     trail: Point[];   // 光痕（最近 12 帧）
     active: boolean;
+    tier: number;     // v1.2: 1..4，同级相撞自动合成更高级
+    mergeCooldown: number; // v1.2: 出生后短暂不可合成（秒）
+}
+
+/** v1.2 浮动文字（大切割 / 合成 / 裂变提示） */
+export interface FloatText {
+    x: number; y: number; text: string; color: string; life: number; size: number;
 }
 
 export interface Paddle {
@@ -93,6 +100,12 @@ const MAX_DEFLECT_ANGLE = 30;       // 挡板偏斜最大角度
 const SLOW_MOTION_FACTOR = 0.6;
 const WIDE_PADDLE_FACTOR = 1.5;
 const BALL_SAVER_HEIGHT = 16;
+// v1.2 裂变 / 合成（借鉴 BALL x PIT 的「球越弹越多」连锁感，全部自动，无需玩家选择）
+const MAX_BALLS = 60;
+const MAX_TIER = 4;
+const SPLIT_CHANCE_BRICK = 0.18;   // 普通砖碎裂时分裂概率
+const SPLIT_CHANCE_PADDLE = 0.35;  // 挡板接球时分裂概率
+const TIER_COLORS = ['#FDE68A', '#FDE68A', '#67E8F9', '#F472B6', '#FB923C']; // index = tier
 
 // ─── PinballEngine ───────────────────────────────────────
 
@@ -155,6 +168,15 @@ export class PinballEngine {
     private onRevealUpdate?: (percent: number) => void;
     private onSpiritReleased?: (spirit: FloatingSpirit) => void;
 
+    // v1.2 统计与特效
+    public peakBalls = 1;
+    public autopilot = false;
+    public splitCount = 0;
+    public mergeCount = 0;
+    public floatTexts: FloatText[] = [];
+    private brickGrid: (BrickDef | undefined)[] = [];
+    private imgCrop = { sx: 0, sy: 0, sw: 1, sh: 1 };
+
     constructor(config: PinballEngineConfig) {
         this.config = config;
         this.canvasW = config.canvasW;
@@ -176,8 +198,8 @@ export class PinballEngine {
             y: this.canvasH - 80,
         };
 
-        // 砖块区域占上方 65% 高度
-        this.brickAreaH = Math.floor(this.canvasH * 0.65);
+        // 砖块区域占上方 70% 高度（v1.2：图片按 cover 裁切，不再拉伸）
+        this.brickAreaH = Math.floor(this.canvasH * 0.70);
         this.brickW = Math.floor(this.canvasW / this.gridW);
         this.brickH = Math.floor(this.brickAreaH / this.gridH);
     }
@@ -199,8 +221,11 @@ export class PinballEngine {
             this.offscreenCanvas.height = this.bgImage!.height;
             const offCtx = this.offscreenCanvas.getContext('2d', { willReadFrequently: true })!;
             offCtx.drawImage(this.bgImage!, 0, 0);
-            const imageData = offCtx.getImageData(0, 0, this.bgImage!.width, this.bgImage!.height);
+            this._computeCrop();
+            const c = this.imgCrop;
+            const imageData = offCtx.getImageData(c.sx, c.sy, c.sw, c.sh);
             this._generateBricks(imageData);
+            this._indexBricks();
         };
         this.bgImage.onerror = (e) => {
             console.error('[PinballEngine] ❌ bgImage failed to load:', this.config.bgImageSrc, e);
@@ -216,6 +241,7 @@ export class PinballEngine {
         const spiritGuardRatio = this.config.spiritGuardRatio ?? (levelId < 6 ? 0 : 0.10);
         this.bricks = generateBrickLayout(imageData, {
             levelId,
+            fullCover: true,
             gridW: this.gridW,
             gridH: this.gridH,
             spiritGuardRatio,         // Q1: 1-5关=0，6+关=比例
@@ -254,6 +280,27 @@ export class PinballEngine {
             }
         }
         console.log('[PinballEngine] Fallback bricks generated:', this.bricks.length);
+        this._indexBricks();
+    }
+
+    /** v1.2: 图片按砖块区域宽高比居中裁切（cover），揭开的图不变形 */
+    private _computeCrop() {
+        if (!this.bgImage) return;
+        const iw = this.bgImage.width, ih = this.bgImage.height;
+        const areaRatio = (this.brickW * this.gridW) / (this.brickH * this.gridH);
+        if (iw / ih > areaRatio) {
+            const sw = ih * areaRatio;
+            this.imgCrop = { sx: (iw - sw) / 2, sy: 0, sw, sh: ih };
+        } else {
+            const sh = iw / areaRatio;
+            // 人物脸通常在上部：偏上裁切
+            this.imgCrop = { sx: 0, sy: (ih - sh) * 0.25, sw: iw, sh };
+        }
+    }
+
+    private _indexBricks() {
+        this.brickGrid = new Array(this.gridW * this.gridH);
+        for (const b of this.bricks) this.brickGrid[b.gridY * this.gridW + b.gridX] = b;
     }
 
     /** 开始游戏循环 */
@@ -313,14 +360,75 @@ export class PinballEngine {
         for (let i = 0; i < count; i++) {
             const angle = (-80 + i * 20) * Math.PI / 180; // -80°, -60°
             const spd = this._currentSpeed();
-            this.balls.push({
-                id: `ball_${this.ballIdCounter++}`,
-                pos: { x: this.paddle.x + (i - 1) * 20, y: this.paddle.y - BALL_RADIUS - 2 },
-                velocity: { x: Math.cos(angle) * spd, y: Math.sin(angle) * spd },
-                radius: BALL_RADIUS,
-                trail: [],
-                active: true,
-            });
+            this._addBall(this.paddle.x + (i - 1) * 20, this.paddle.y - BALL_RADIUS - 2,
+                Math.cos(angle) * spd, Math.sin(angle) * spd, 1);
+        }
+    }
+
+    // ─── v1.2 裂变 / 合成 ────────────────────────────────
+
+    private _addBall(x: number, y: number, vx: number, vy: number, tier: number): Ball | null {
+        if (this.balls.filter(b => b.active).length >= MAX_BALLS) return null;
+        const ball: Ball = {
+            id: `ball_${this.ballIdCounter++}`,
+            pos: { x, y },
+            velocity: { x: vx, y: vy },
+            radius: BALL_RADIUS + (tier - 1) * 3,
+            trail: [],
+            active: true,
+            tier,
+            mergeCooldown: 0.6,
+        };
+        this.balls.push(ball);
+        this.peakBalls = Math.max(this.peakBalls, this.balls.filter(b => b.active).length);
+        return ball;
+    }
+
+    /** 一个球分裂成两个：原球偏转 -angle，新球偏转 +angle */
+    private _splitBall(ball: Ball) {
+        const angle = (18 + Math.random() * 14) * Math.PI / 180;
+        const vx = ball.velocity.x, vy = ball.velocity.y;
+        const c = Math.cos(angle), s = Math.sin(angle);
+        const nb = this._addBall(ball.pos.x, ball.pos.y, vx * c - vy * s, vx * s + vy * c, ball.tier);
+        if (!nb) return;
+        ball.velocity.x = vx * c + vy * s;
+        ball.velocity.y = -vx * s + vy * c;
+        ball.mergeCooldown = 0.6;
+        this.splitCount++;
+        audioManager.playPinballSFX('bonus');
+    }
+
+    /** 同级球相撞 → 合成一个更大更强的球（自动发生） */
+    private _mergeBalls() {
+        const act = this.balls.filter(b => b.active && b.tier < MAX_TIER && b.mergeCooldown <= 0);
+        for (let i = 0; i < act.length; i++) {
+            const a = act[i];
+            if (!a.active) continue;
+            for (let j = i + 1; j < act.length; j++) {
+                const b = act[j];
+                if (!b.active || b.tier !== a.tier) continue;
+                const dx = a.pos.x - b.pos.x, dy = a.pos.y - b.pos.y;
+                const rr = a.radius + b.radius;
+                if (dx * dx + dy * dy > rr * rr) continue;
+                // 合成：a 升级，b 消失
+                b.active = false;
+                a.tier += 1;
+                a.radius = BALL_RADIUS + (a.tier - 1) * 3;
+                a.pos.x = (a.pos.x + b.pos.x) / 2;
+                a.pos.y = (a.pos.y + b.pos.y) / 2;
+                const spd = this._currentSpeed();
+                let mvx = a.velocity.x + b.velocity.x, mvy = a.velocity.y + b.velocity.y;
+                if (mvy > -50) mvy = -Math.abs(mvy) - 200; // 合成后往上飞，避免直接掉落
+                const m = Math.hypot(mvx, mvy) || 1;
+                a.velocity.x = mvx / m * spd; a.velocity.y = mvy / m * spd;
+                a.mergeCooldown = 0.8;
+                this.mergeCount++;
+                const label = a.tier === MAX_TIER ? 'MEGA!' : `LV${a.tier}`;
+                this.floatTexts.push({ x: a.pos.x, y: a.pos.y - 16, text: label, color: TIER_COLORS[a.tier], life: 1, size: 18 + a.tier * 3 });
+                audioManager.playPinballSFX('explosion');
+                this._tryHaptic(ImpactStyle.Medium);
+                break;
+            }
         }
     }
 
@@ -391,9 +499,27 @@ export class PinballEngine {
             if (s.y + s.radius > this.brickAreaH) { s.y = this.brickAreaH; s.vy = -Math.abs(s.vy); }
         });
 
+        // v1.2 自动挡板（录制宣传视频用；正式游戏不开启）
+        if (this.autopilot) {
+            let target: Ball | null = null;
+            for (const b of this.balls) {
+                if (!b.active || b.velocity.y <= 0) continue;
+                if (!target || b.pos.y > target.pos.y) target = b;
+            }
+            if (target) {
+                const want = target.pos.x + (Math.random() - 0.5) * this.paddle.width * 0.6;
+                const step = 1400 * dt;
+                this.movePaddle(this.paddle.x + Math.max(-step, Math.min(step, want - this.paddle.x)));
+            }
+        }
+
+        // v1.2 浮动文字
+        this.floatTexts = this.floatTexts.filter(t => { t.life -= dt; t.y -= 30 * dt; return t.life > 0; });
+
         // 更新弹球
         this.balls.forEach(ball => {
             if (!ball.active) return;
+            if (ball.mergeCooldown > 0) ball.mergeCooldown -= dt;
             // 记录轨迹
             ball.trail.push({ x: ball.pos.x, y: ball.pos.y });
             if (ball.trail.length > MAX_TRAIL_LEN) ball.trail.shift();
@@ -441,6 +567,10 @@ export class PinballEngine {
             }
         });
 
+        this._mergeBalls();
+        // 清理已失效的球，避免数组无限增长
+        if (this.balls.length > MAX_BALLS * 2) this.balls = this.balls.filter(b => b.active);
+
         // Q2: 等全部活跃球都落底才扣1球
         const activeBalls = this.balls.filter(b => b.active);
         if (activeBalls.length === 0 && this.balls.length > 0) {
@@ -467,8 +597,20 @@ export class PinballEngine {
     private _checkBrickCollisions(ball: Ball) {
         // 计算砖块区域的偏移（砖块从顶部开始）
         const offsetY = 0;
+        if (ball.pos.y - ball.radius > this.brickH * this.gridH) return;
 
-        for (const brick of this.bricks) {
+        // v1.2: 只检查球附近的格子（60 个球同屏也不卡）
+        const gx0 = Math.max(0, Math.floor((ball.pos.x - ball.radius) / this.brickW));
+        const gx1 = Math.min(this.gridW - 1, Math.floor((ball.pos.x + ball.radius) / this.brickW));
+        const gy0 = Math.max(0, Math.floor((ball.pos.y - ball.radius) / this.brickH));
+        const gy1 = Math.min(this.gridH - 1, Math.floor((ball.pos.y + ball.radius) / this.brickH));
+        const nearby: BrickDef[] = [];
+        for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
+            const b = this.brickGrid[gy * this.gridW + gx];
+            if (b) nearby.push(b);
+        }
+
+        for (const brick of nearby) {
             if (brick.revealed || brick.type === 'empty') continue;
 
             // 砖块像素范围
@@ -485,6 +627,13 @@ export class PinballEngine {
             const distSq = dx * dx + dy * dy;
 
             if (distSq >= ball.radius * ball.radius) continue;
+
+            // v1.2: LV3+ 的球穿透非护盾砖（一路碾过去），LV4 每击还会爆炸
+            if (ball.tier >= 3 && brick.type !== 'shield') {
+                this._hitBrick(brick, ball);
+                if (!brick.revealed) { brick.hp = 0; this._hitBrick(brick, ball); }
+                continue;
+            }
 
             // 反弹：判断法线方向
             const overlapX = Math.min(ball.pos.x - bx, bRight - ball.pos.x);
@@ -530,6 +679,14 @@ export class PinballEngine {
                 audioManager.playPinballSFX('brick_crack');
             }
 
+            // v1.2: 裂变（金砖必定分裂，普通砖按概率），LV4 碎砖带爆炸
+            if (brick.type === 'bonus' || Math.random() < SPLIT_CHANCE_BRICK) {
+                this._splitBall(ball);
+            }
+            if (ball.tier >= MAX_TIER && brick.type !== 'explosive') {
+                this._explodeBrick(brick);
+            }
+
             this._updateRevealedPercent();
 
             // 检查通关
@@ -547,9 +704,9 @@ export class PinballEngine {
                 if (dx === 0 && dy === 0) continue;
                 const nx = center.gridX + dx;
                 const ny = center.gridY + dy;
-                const neighbor = this.bricks.find(b =>
-                    b.gridX === nx && b.gridY === ny && !b.revealed && b.type !== 'shield'
-                );
+                if (nx < 0 || ny < 0 || nx >= this.gridW || ny >= this.gridH) continue;
+                const nb = this.brickGrid[ny * this.gridW + nx];
+                const neighbor = nb && !nb.revealed && nb.type !== 'shield' && nb.type !== 'empty' ? nb : undefined;
                 if (neighbor) {
                     neighbor.hp = 0;
                     neighbor.revealed = true;
@@ -612,6 +769,9 @@ export class PinballEngine {
             ball.velocity.x = Math.sin(deflect) * speed;
             ball.velocity.y = -Math.cos(deflect) * speed;
 
+            // v1.2: 接球时有概率一分为二
+            if (Math.random() < SPLIT_CHANCE_PADDLE) this._splitBall(ball);
+
             // 挡板闪光触发（通过标志位，由 React 组件检测）
             this._paddleFlashTick = 5;
             this._tryHaptic(ImpactStyle.Light);
@@ -648,14 +808,8 @@ export class PinballEngine {
         const speed = this._currentSpeed();
         // 发球角度：-70°（向左上方）
         const angle = -70 * Math.PI / 180;
-        this.balls.push({
-            id: `ball_${this.ballIdCounter++}`,
-            pos: { x: this.paddle.x, y: this.paddle.y - BALL_RADIUS - this.paddle.height / 2 - 2 },
-            velocity: { x: Math.cos(angle) * speed, y: Math.sin(angle) * speed },
-            radius: BALL_RADIUS,
-            trail: [],
-            active: true,
-        });
+        this._addBall(this.paddle.x, this.paddle.y - BALL_RADIUS - this.paddle.height / 2 - 2,
+            Math.cos(angle) * speed, Math.sin(angle) * speed, 1);
     }
 
     private _currentSpeed(): number {
@@ -769,6 +923,26 @@ export class PinballEngine {
 
         // 绘制挡板
         this._drawPaddle(ctx);
+
+        // v1.2 浮动文字 + 同屏球数
+        ctx.save();
+        ctx.textAlign = 'center';
+        for (const t of this.floatTexts) {
+            ctx.globalAlpha = Math.min(1, t.life * 1.5);
+            ctx.font = `900 ${t.size}px system-ui`;
+            ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+            ctx.strokeText(t.text, t.x, t.y);
+            ctx.fillStyle = t.color; ctx.fillText(t.text, t.x, t.y);
+        }
+        ctx.globalAlpha = 1;
+        const n = this.balls.filter(b => b.active).length;
+        if (n > 1) {
+            ctx.font = `900 ${Math.min(34, 16 + n * 0.5)}px system-ui`;
+            ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+            ctx.strokeText(`×${n}`, W - 40, H - 110);
+            ctx.fillStyle = '#FDE68A'; ctx.fillText(`×${n}`, W - 40, H - 110);
+        }
+        ctx.restore();
     }
 
     private _drawBricks(ctx: CanvasRenderingContext2D) {
@@ -776,10 +950,11 @@ export class PinballEngine {
             if (brick.revealed) {
                 // 已消除的砖块：显示底图片段
                 if (this.bgImageLoaded && this.bgImage && this.offscreenCanvas) {
-                    const srcX = (brick.gridX / this.gridW) * this.bgImage.width;
-                    const srcY = (brick.gridY / this.gridH) * this.bgImage.height;
-                    const srcW = this.bgImage.width / this.gridW;
-                    const srcH = this.bgImage.height / this.gridH;
+                    const c = this.imgCrop;
+                    const srcW = c.sw / this.gridW;
+                    const srcH = c.sh / this.gridH;
+                    const srcX = c.sx + brick.gridX * srcW;
+                    const srcY = c.sy + brick.gridY * srcH;
                     ctx.drawImage(
                         this.offscreenCanvas,
                         srcX, srcY, srcW, srcH,
@@ -796,6 +971,37 @@ export class PinballEngine {
             const h = this.brickH - 1;
 
             ctx.save();
+            // v1.2 马赛克砖：用该格平均色，带立体倒角；特殊砖叠加颜色描边和光晕
+            if (brick.color) {
+                ctx.fillStyle = brick.color;
+                ctx.fillRect(x, y, w + 1, h + 1);
+                ctx.fillStyle = 'rgba(255,255,255,0.22)';
+                ctx.fillRect(x, y, w + 1, 2);
+                ctx.fillRect(x, y, 2, h + 1);
+                ctx.fillStyle = 'rgba(0,0,0,0.18)';
+                ctx.fillRect(x, y + h - 1, w + 1, 2);
+                ctx.fillRect(x + w - 1, y, 2, h + 1);
+                if (brick.type !== 'standard') {
+                    const glow = this._brickBorderColor(brick.type);
+                    ctx.shadowColor = glow; ctx.shadowBlur = 8;
+                    ctx.strokeStyle = glow; ctx.lineWidth = 2.5;
+                    ctx.strokeRect(x + 1.5, y + 1.5, w - 2, h - 2);
+                    if (brick.type === 'bonus') {
+                        ctx.fillStyle = 'rgba(250,204,21,0.55)';
+                        ctx.fillRect(x + 2, y + 2, w - 3, h - 3);
+                    }
+                }
+                if (brick.type === 'tough' && brick.hp > 1) {
+                    ctx.shadowBlur = 0;
+                    ctx.fillStyle = '#fff';
+                    ctx.font = `bold ${Math.min(w, h) * 0.55}px system-ui`;
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(String(brick.hp), x + w / 2, y + h / 2);
+                }
+                ctx.restore();
+                continue;
+            }
             // 砖块底色（不透明，遮住背景）
             switch (brick.type) {
                 case 'standard':
@@ -873,13 +1079,14 @@ export class PinballEngine {
             ball.pos.x - ball.radius * 0.3, ball.pos.y - ball.radius * 0.3, 1,
             ball.pos.x, ball.pos.y, ball.radius
         );
+        const col = TIER_COLORS[ball.tier] ?? '#FDE68A';
         grad.addColorStop(0, '#FFFFFF');
-        grad.addColorStop(1, '#FDE68A');
+        grad.addColorStop(1, col);
         ctx.beginPath();
         ctx.arc(ball.pos.x, ball.pos.y, ball.radius, 0, Math.PI * 2);
         ctx.fillStyle = grad;
-        ctx.shadowColor = 'rgba(253,230,138,0.8)';
-        ctx.shadowBlur = 12;
+        ctx.shadowColor = col;
+        ctx.shadowBlur = 8 + ball.tier * 4;
         ctx.fill();
         ctx.restore();
     }

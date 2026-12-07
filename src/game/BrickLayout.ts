@@ -18,10 +18,12 @@ export interface BrickDef {
     hp: number;          // standard=1, tough=2-3, shield=Infinity
     revealed: boolean;   // 已消除 → true
     spiritReleased: boolean; // spirit_guard 已释放精灵
+    color?: string;      // v1.2: 马赛克颜色（该格图片平均色）
 }
 
 export interface BrickLayoutConfig {
     levelId: number;
+    fullCover?: boolean; // v1.2: 铺满整张图（马赛克模式）
     gridW?: number;   // 默认 20
     gridH?: number;   // 默认 30
     spiritGuardRatio: number;   // 0~0.3
@@ -141,6 +143,8 @@ export function generateBrickLayout(
     };
 
     // 6. 收集内容格子，分配砖块类型
+    // v1.2: 整张图都铺满「马赛克砖」，人物剪影透过马赛克隐约可见 → 打碎马赛克看高清
+    if (config.fullCover) expanded.fill(1);
     const contentCells: number[] = [];
     const shieldCells: number[] = [];
     for (let i = 0; i < gridW * gridH; i++) {
@@ -200,6 +204,7 @@ export function generateBrickLayout(
             type = 'standard';
         }
 
+        const d = smallData.data, k = cellIdx * 4;
         bricks.push({
             id: `brick_${idCounter++}`,
             gridX,
@@ -208,6 +213,7 @@ export function generateBrickLayout(
             hp,
             revealed: false,
             spiritReleased: false,
+            color: `rgb(${d[k]},${d[k + 1]},${d[k + 2]})`,
         });
     }
 
