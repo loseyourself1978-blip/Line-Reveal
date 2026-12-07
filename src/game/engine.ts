@@ -84,6 +84,7 @@ export class GameEngine {
     private bossStunT = 0;
     private time = 0;
     private lastSteelBump = -1;
+    private winFx = false;
     /** 掉命后必须先松手再画，避免一笔连续掉好几条命 */
     private needRelease = false;
 
@@ -115,7 +116,7 @@ export class GameEngine {
         this.levelTimeElapsed = 0;
         this.cumulativeUnlockedPercent = 0;
         this.cutFlashes = []; this.shards = []; this.floatTexts = [];
-        this.combo = 0; this.lastCutTime = -10; this.bossTrapped = false; this.biggestCut = 0; this.needRelease = false;
+        this.combo = 0; this.lastCutTime = -10; this.bossTrapped = false; this.biggestCut = 0; this.needRelease = false; this.winFx = false;
         this.fogCanvas = null; this.shakeT = 0;
         this.hazards = []; this.shots = []; this.blasts = [];
         this.freezeT = 0; this.slowT = 0; this.shieldOn = false; this.time = 0;
@@ -325,6 +326,16 @@ export class GameEngine {
     update(dt: number) {
         this._updateEffects(dt);
         if (this.isWon) {
+            if (!this.winFx) {
+                // v1.2 过关特效：彩带从天而降 + 大字 + 震一下
+                this.winFx = true;
+                const w = this.canvasRef.current?.width ?? 390, h = this.canvasRef.current?.height ?? 844;
+                const cols = ['#F472B6', '#FDE68A', '#67E8F9', '#A78BFA', '#86EFAC', '#FFFFFF'];
+                for (let i = 0; i < 160; i++) this.shards.push({ x: Math.random() * w, y: -20 - Math.random() * 200, vx: (Math.random() - 0.5) * 140, vy: 60 + Math.random() * 220, life: 1.6 + Math.random() * 1.2, size: 4 + Math.random() * 6, color: cols[i % cols.length] });
+                this.floatTexts.push({ x: w / 2, y: h * 0.4, text: this.bossTrapped ? 'PERFECT TRAP!' : 'STAGE CLEAR!', color: '#FDE68A', life: 2.2, size: 40 });
+                this.hazards = []; this.shots = [];
+                this.shakeT = 0.3;
+            }
             // v1.4.2: 迷雾消散动画 (3 秒从中心扩散)
             if (this.winAnimProgress < 1) {
                 this.winAnimProgress = Math.min(1, this.winAnimProgress + dt * 0.33); // 3 秒完成
