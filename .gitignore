@@ -57,3 +57,7 @@ tests/screenshots*/
 *.xcarchive/
 ios/App/build/
 build/SourcePackages/
+/build/appstore/
+/build/device/
+/build/*.log
+/build/*.json
