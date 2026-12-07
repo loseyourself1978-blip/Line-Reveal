@@ -47,3 +47,21 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
 }
+
+/// UIScene lifecycle. Apps built with the iOS 27 SDK are stopped at launch without it
+/// (UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption). The window comes from Main.storyboard
+/// (UISceneStoryboardFile in Info.plist); URL opens and universal links still go to Capacitor.
+class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+
+    var window: UIWindow?
+
+    func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        for ctx in URLContexts {
+            _ = ApplicationDelegateProxy.shared.application(UIApplication.shared, open: ctx.url, options: [:])
+        }
+    }
+
+    func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+        _ = ApplicationDelegateProxy.shared.application(UIApplication.shared, continue: userActivity, restorationHandler: { _ in })
+    }
+}
