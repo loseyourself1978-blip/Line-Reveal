@@ -160,6 +160,110 @@ function drawBossHat(ctx: CanvasRenderingContext2D, theme: SpiritTheme, r: numbe
     }
 }
 
+/** 愤怒的大眼睛 + 眉毛 + 腮红（Boss 共用的脸） */
+function bossFace(ctx: CanvasRenderingContext2D, r: number, cy: number, eye = '#3B0764') {
+    const ex = r * 0.3, er = r * 0.17;
+    ctx.fillStyle = eye;
+    ctx.beginPath(); ctx.ellipse(-ex, cy, er * 0.75, er, 0, 0, Math.PI * 2); ctx.ellipse(ex, cy, er * 0.75, er, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath(); ctx.arc(-ex + er * 0.25, cy - er * 0.35, er * 0.3, 0, Math.PI * 2); ctx.arc(ex + er * 0.25, cy - er * 0.35, er * 0.3, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = eye; ctx.lineWidth = Math.max(2, r * 0.07); ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-ex - er, cy - er * 1.6); ctx.lineTo(-ex + er * 0.6, cy - er * 1.1);
+    ctx.moveTo(ex + er, cy - er * 1.6); ctx.lineTo(ex - er * 0.6, cy - er * 1.1);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(244,114,182,0.55)';
+    ctx.beginPath(); ctx.ellipse(-ex * 1.7, cy + er * 1.3, er * 0.6, er * 0.35, 0, 0, Math.PI * 2); ctx.ellipse(ex * 1.7, cy + er * 1.3, er * 0.6, er * 0.35, 0, 0, Math.PI * 2); ctx.fill();
+}
+
+/** v1.2（hj 12-07：Boss 要有特色）——每个主题一种完全不同的 Boss 身形 */
+function drawBoss(ctx: CanvasRenderingContext2D, theme: SpiritTheme, r: number) {
+    ctx.lineJoin = 'round';
+    if (theme === 'Christmas') {
+        // 雪人大王：两个雪球 + 红围巾 + 胡萝卜鼻 + 圣诞帽
+        const body = (cx: number, cy: number, rr: number) => {
+            const g = ctx.createRadialGradient(cx - rr * 0.35, cy - rr * 0.4, rr * 0.1, cx, cy, rr);
+            g.addColorStop(0, '#FFFFFF'); g.addColorStop(1, '#CBD5E1');
+            ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#94A3B8'; ctx.lineWidth = 2; ctx.stroke();
+        };
+        ctx.shadowColor = '#7DD3FC'; ctx.shadowBlur = r * 0.5;
+        body(0, r * 0.45, r * 0.62);
+        ctx.shadowBlur = 0;
+        body(0, -r * 0.2, r * 0.5);
+        // 纽扣
+        ctx.fillStyle = '#1E293B';
+        for (const y of [0.3, 0.55, 0.8]) { ctx.beginPath(); ctx.arc(0, r * y, r * 0.06, 0, Math.PI * 2); ctx.fill(); }
+        // 树枝手
+        ctx.strokeStyle = '#78350F'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(-r * 0.55, r * 0.3); ctx.lineTo(-r * 1.0, r * 0.0); ctx.moveTo(-r * 0.85, r * 0.08); ctx.lineTo(-r * 0.95, -r * 0.12);
+        ctx.moveTo(r * 0.55, r * 0.3); ctx.lineTo(r * 1.0, r * 0.0); ctx.moveTo(r * 0.85, r * 0.08); ctx.lineTo(r * 0.95, -r * 0.12); ctx.stroke();
+        // 围巾
+        ctx.fillStyle = '#DC2626';
+        ctx.beginPath(); ctx.ellipse(0, r * 0.18, r * 0.5, r * 0.11, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillRect(r * 0.15, r * 0.2, r * 0.16, r * 0.4);
+        ctx.fillStyle = '#FFFFFF'; ctx.fillRect(r * 0.15, r * 0.34, r * 0.16, r * 0.05);
+        bossFace(ctx, r * 0.95, -r * 0.27, '#0F172A');
+        // 胡萝卜鼻
+        ctx.fillStyle = '#F97316'; ctx.beginPath(); ctx.moveTo(0, -r * 0.12); ctx.lineTo(r * 0.32, -r * 0.06); ctx.lineTo(0, -r * 0.02); ctx.closePath(); ctx.fill();
+        ctx.save(); ctx.translate(0, r * 0.05); ctx.scale(0.8, 0.8); drawBossHat(ctx, 'Christmas', r); ctx.restore();
+    } else if (theme === 'Zodiac') {
+        // 星宿之灵：一颗会发光的大星星 + 星环
+        ctx.save();
+        ctx.strokeStyle = 'rgba(253,230,138,0.85)'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.ellipse(0, r * 0.1, r * 1.15, r * 0.35, -0.25, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+        const g = ctx.createRadialGradient(-r * 0.2, -r * 0.3, r * 0.1, 0, 0, r * 1.1);
+        g.addColorStop(0, '#FFFFFF'); g.addColorStop(0.35, '#A5B4FC'); g.addColorStop(1, '#4F46E5');
+        ctx.fillStyle = g; ctx.shadowColor = '#818CF8'; ctx.shadowBlur = r * 0.7;
+        star(ctx, 0, r * 0.05, r * 1.05, r * 0.55); ctx.fill();
+        ctx.shadowBlur = 0; ctx.strokeStyle = '#FDE68A'; ctx.lineWidth = 3; ctx.stroke();
+        bossFace(ctx, r * 0.9, r * 0.08, '#1E1B4B');
+        ctx.fillStyle = '#FDE68A';
+        for (const [x, y, R] of [[-r * 1.05, -r * 0.65, 0.18], [r * 1.0, -r * 0.75, 0.14], [r * 0.95, r * 0.75, 0.12]] as const) { star(ctx, x, y, r * R, r * R * 0.45); ctx.fill(); }
+        ctx.save(); ctx.translate(0, -r * 0.35); ctx.scale(0.75, 0.75); drawBossHat(ctx, 'Zodiac', r); ctx.restore();
+    } else if (theme === 'Magical') {
+        // 魔女幽灵：飘浮的紫色幽灵 + 波浪下摆 + 魔女帽 + 魔杖
+        const g = ctx.createRadialGradient(-r * 0.3, -r * 0.4, r * 0.1, 0, 0, r * 1.2);
+        g.addColorStop(0, '#FFFFFF'); g.addColorStop(0.35, '#F0ABFC'); g.addColorStop(1, '#A21CAF');
+        ctx.fillStyle = g; ctx.shadowColor = '#F0ABFC'; ctx.shadowBlur = r * 0.7;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.8, r * 0.7);
+        ctx.lineTo(-r * 0.8, -r * 0.1);
+        ctx.bezierCurveTo(-r * 0.8, -r * 0.95, r * 0.8, -r * 0.95, r * 0.8, -r * 0.1);
+        ctx.lineTo(r * 0.8, r * 0.7);
+        for (let i = 0; i < 4; i++) { const x0 = r * 0.8 - i * r * 0.4; ctx.quadraticCurveTo(x0 - r * 0.1, r * 1.05, x0 - r * 0.2, r * 0.75); ctx.quadraticCurveTo(x0 - r * 0.3, r * 0.5, x0 - r * 0.4, r * 0.7); }
+        ctx.closePath(); ctx.fill();
+        ctx.shadowBlur = 0; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 2.5; ctx.stroke();
+        bossFace(ctx, r * 0.95, -r * 0.05, '#4A044E');
+        // 魔杖
+        ctx.strokeStyle = '#78350F'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(r * 0.7, r * 0.3); ctx.lineTo(r * 1.15, -r * 0.3); ctx.stroke();
+        ctx.fillStyle = '#FDE047'; ctx.shadowColor = '#FDE047'; ctx.shadowBlur = 10;
+        star(ctx, r * 1.2, -r * 0.38, r * 0.2, r * 0.09); ctx.fill(); ctx.shadowBlur = 0;
+        ctx.save(); ctx.translate(0, -r * 0.08); drawBossHat(ctx, 'Magical', r); ctx.restore();
+    } else {
+        // 大胖猫：圆脸 + 尖耳 + 虎斑 + 小爪子 + 胡须
+        const g = ctx.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.1, 0, 0, r * 1.1);
+        g.addColorStop(0, '#FFF7ED'); g.addColorStop(0.4, '#FDBA74'); g.addColorStop(1, '#EA580C');
+        ctx.fillStyle = g; ctx.shadowColor = '#FDBA74'; ctx.shadowBlur = r * 0.5;
+        ctx.beginPath(); ctx.ellipse(0, r * 0.1, r * 0.95, r * 0.8, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.shadowBlur = 0; ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2.5; ctx.stroke();
+        // 虎斑
+        ctx.strokeStyle = '#C2410C'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+        for (const dx of [-0.2, 0, 0.2]) { ctx.beginPath(); ctx.moveTo(r * dx, -r * 0.65); ctx.lineTo(r * dx * 1.2, -r * 0.42); ctx.stroke(); }
+        for (const sx of [-1, 1]) { ctx.beginPath(); ctx.moveTo(sx * r * 0.92, r * 0.0); ctx.lineTo(sx * r * 0.7, r * 0.05); ctx.moveTo(sx * r * 0.9, r * 0.22); ctx.lineTo(sx * r * 0.68, r * 0.24); ctx.stroke(); }
+        // 白色嘴套
+        ctx.fillStyle = '#FFF7ED'; ctx.beginPath(); ctx.ellipse(0, r * 0.35, r * 0.38, r * 0.25, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#F472B6'; ctx.beginPath(); ctx.moveTo(-r * 0.08, r * 0.24); ctx.lineTo(r * 0.08, r * 0.24); ctx.lineTo(0, r * 0.33); ctx.closePath(); ctx.fill();
+        bossFace(ctx, r, -r * 0.08, '#431407');
+        // 小爪子
+        ctx.fillStyle = '#FFF7ED';
+        for (const sx of [-1, 1]) { ctx.beginPath(); ctx.ellipse(sx * r * 0.45, r * 0.85, r * 0.22, r * 0.14, 0, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#EA580C'; ctx.lineWidth = 1.5; ctx.stroke(); }
+        drawBossHat(ctx, 'Pets', r);
+    }
+}
+
 function drawMiniHat(ctx: CanvasRenderingContext2D, theme: SpiritTheme, r: number, variant: number) {
     ctx.lineWidth = 1.5; ctx.strokeStyle = '#FFFFFF';
     if (theme === 'Christmas') {
@@ -239,10 +343,7 @@ export class BigSpirit extends Spirit {
 
     draw(ctx: CanvasRenderingContext2D) {
         const r = this.radius;
-        const s = spirteFor(`boss_${this.theme}_${r}`, r, g => {
-            drawSlime(g, r, this.color, 0, true);
-            drawBossHat(g, this.theme, r);
-        });
+        const s = spirteFor(`boss2_${this.theme}_${r}`, r, g => drawBoss(g, this.theme, r));
         drawSprite(ctx, s, this.position.x, this.position.y, this.animState * 2);
     }
 }

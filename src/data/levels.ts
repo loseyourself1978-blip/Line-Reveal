@@ -14,6 +14,8 @@ export interface LevelConfig {
     }[];
     theme: SeriesCategory;   // v1.2: Boss/小精灵造型跟主题走
     bossSpeed: number;       // v1.2: Boss 速度也随关卡递增
+    hazards: { steel: number; bombs: number; items: number }; // v1.2: 钢板 / 炸弹 / 道具（圈进去才消除）
+    bossSkillCd: number;     // v1.2: Boss 招式冷却秒数，0 = 不放招
     unlockThreshold: number; // 0.7 for 70%
     perfectThreshold: number; // 0.9 for 90%
 }
@@ -98,6 +100,10 @@ export const LEVELS: LevelConfig[] = Array.from({ length: 32 }, (_, i) => {
     const spirits = idxInChapter < 3
         ? [{ type: TYPES[i % 3], count, speed }]
         : [{ type: TYPES[i % 3], count: Math.ceil(count / 2), speed }, { type: TYPES[(i + 1) % 3], count: Math.floor(count / 2), speed: speed + 30 }];
+    // 机关梯度（hj 12-07）：第 1 主题 1–2 关空场，3–4 钢板，5–6 加炸弹和道具，7–8 全部上；之后每个主题都带机关
+    const CH1 = [[0, 0, 0, 0], [0, 0, 0, 11], [2, 0, 0, 9], [3, 0, 0, 8], [1, 2, 1, 8], [2, 3, 1, 7], [2, 3, 2, 6], [3, 4, 2, 5]];
+    const [steel, bombs, items, bossSkillCd] = c === 0 ? CH1[idxInChapter - 1]
+        : [1 + Math.round(p * 2) + (c >= 2 ? 1 : 0), 1 + Math.round(p * 3), 1 + Math.round(p), Math.max(4, Math.round(8 - p * 3 - c * 0.5))];
     const title = series.category === 'Zodiac' ? ZODIAC_NAMES[idxInChapter - 1] : `${chapterId}-${idxInChapter}`;
     return {
         id, chapterId, title, description: series.description,
@@ -105,6 +111,7 @@ export const LEVELS: LevelConfig[] = Array.from({ length: 32 }, (_, i) => {
         timeLimit: Math.round(100 + c * 15 + p * 40),
         spirits,
         theme: series.category,
+        hazards: { steel, bombs, items }, bossSkillCd,
         bossSpeed: Math.round(55 + c * 12 + p * 40),
         unlockThreshold: Math.round((0.70 + c * 0.03 + p * 0.06) * 100) / 100,
         perfectThreshold: 0.95,

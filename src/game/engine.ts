@@ -5,6 +5,7 @@ import type { Point } from './math';
 import { isPointInPolygon, getPolygonArea, getClosestPointOnPolygon, splitPolygon } from './polygon';
 import type { Polygon } from './polygon';
 import { audioManager } from './AudioManager';
+import { placeHazards, drawHazards, inSteel, ITEM_LABEL, type Hazard, type HazardPlan, type Shot, type Steel } from './hazards';
 import { t } from '../i18n';
 
 export class GameEngine {
@@ -64,6 +65,28 @@ export class GameEngine {
     /** Boss 所在区域 ≤ 总面积这个比例、且一刀切掉当前区域 75% 以上 → 困住 Boss，直接通关 */
     private readonly BOSS_TRAP_RATIO = 0.35;
 
+    // v1.2 机关 / 道具 / Boss 招式（hj 12-07）
+    private hazards: Hazard[] = [];
+    private hazardPlan: HazardPlan = { steel: 0, bombs: 0, items: 0 };
+    private levelSeed = 1;
+    private shots: Shot[] = [];
+    private blasts: { x: number; y: number; r: number; life: number; max: number }[] = [];
+    private freezeT = 0;
+    private slowT = 0;
+    public shieldOn = false;
+    private theme: SpiritTheme = 'Christmas';
+    /** Boss 招式冷却（秒），0 = 本关 Boss 不放招 */
+    private bossSkillCd = 0;
+    private bossSkillT = 0;
+    private bossState: 'idle' | 'tell' | 'dash' | 'blinkOut' | 'blinkIn' = 'idle';
+    private bossStateT = 0;
+    private bossSavedVel: Point = { x: 0, y: 0 };
+    private bossStunT = 0;
+    private time = 0;
+    private lastSteelBump = -1;
+    /** 掉命后必须先松手再画，避免一笔连续掉好几条命 */
+    private needRelease = false;
+
     constructor(canvasRef: RefObject<HTMLCanvasElement | null>) {
         this.canvasRef = canvasRef;
         this.bufferCanvas = document.createElement('canvas');
@@ -72,7 +95,7 @@ export class GameEngine {
         this.blurredBgCtx = this.blurredBgCanvas.getContext('2d', { willReadFrequently: true })!;
     }
 
-    init(config: { spirits: any[], bgImage: string, theme?: SpiritTheme, bossSpeed?: number, spiritSpeed?: 1 | 2 | 3, fogDensity?: 1 | 2 | 3, lives?: number, haptic?: boolean, onLivesZero?: () => void, onWonClick?: () => void }) {
+    init(config: { spirits: any[], bgImage: string, theme?: SpiritTheme, bossSpeed?: number, hazards?: HazardPlan, bossSkillCd?: number, seed?: number, spiritSpeed?: 1 | 2 | 3, fogDensity?: 1 | 2 | 3, lives?: number, haptic?: boolean, onLivesZero?: () => void, onWonClick?: () => void }) {
         const canvas = this.canvasRef.current;
         if (!canvas || !this.bufferCtx) return;
         this.ctx = canvas.getContext('2d');
@@ -92,13 +115,21 @@ export class GameEngine {
         this.levelTimeElapsed = 0;
         this.cumulativeUnlockedPercent = 0;
         this.cutFlashes = []; this.shards = []; this.floatTexts = [];
-        this.combo = 0; this.lastCutTime = -10; this.bossTrapped = false; this.biggestCut = 0;
+        this.combo = 0; this.lastCutTime = -10; this.bossTrapped = false; this.biggestCut = 0; this.needRelease = false;
         this.fogCanvas = null; this.shakeT = 0;
+        this.hazards = []; this.shots = []; this.blasts = [];
+        this.freezeT = 0; this.slowT = 0; this.shieldOn = false; this.time = 0;
+        this.hazardPlan = config.hazards ?? { steel: 0, bombs: 0, items: 0 };
+        this.levelSeed = config.seed ?? 1;
+        this.theme = config.theme ?? 'Christmas';
+        this.bossSkillCd = config.bossSkillCd ?? 0;
+        this.bossSkillT = this.bossSkillCd * 0.6; this.bossState = 'idle'; this.bossStunT = 0;
         this.bgImage = new Image();
         this.bgImage.src = new URL(config.bgImage, window.location.origin).href;
         this.bgImage.onload = () => { if (this.bgImage) this.prepareSilhouetteBackground(); };
         this.bgImage.onerror = () => { console.error('Failed to load level background:', config.bgImage); this.prepareSilhouetteBackground(); };
         this.resize();
+        this.hazards = placeHazards(this.hazardPlan, canvas.width, canvas.height, this.levelSeed);
         window.addEventListener('resize', this.resize.bind(this));
         canvas.addEventListener('pointerdown', this.handleInput.bind(this));
         canvas.addEventListener('pointermove', this.handleInput.bind(this));
@@ -234,6 +265,7 @@ export class GameEngine {
 
     handleRelease() {
         this.targetInputPos = null;
+        this.needRelease = false;
         if (this.isDrawing) {
             this.isDrawing = false;
             audioManager.stopDrawSFX();
@@ -241,8 +273,19 @@ export class GameEngine {
     }
 
     cancelDraw() {
+        if (this.shieldOn && !this.cancelDrawInProgress) {
+            // 护盾挡一次：线作废但不掉命
+            this.shieldOn = false;
+            if (this.drawPath.length > 0) this.playerPos = { ...this.drawPath[0] };
+            if (this.originalActivePolygon) this.activePolygon = this.originalActivePolygon;
+            this.isDrawing = false; this.drawPath = []; this.drawStart = null; this.needRelease = true;
+            audioManager.stopDrawSFX();
+            this.floatTexts.push({ x: this.playerPos.x, y: this.playerPos.y - 30, text: 'SHIELD SAVED!', color: '#34D399', life: 1.2, size: 26 });
+            return;
+        }
         if (!this.cancelDrawInProgress) {
             this.cancelDrawInProgress = true;
+            this.needRelease = true;
             this.lives--;
             if (this.lives > 0) {
                 if (this.drawPath.length > 0) this.playerPos = { ...this.drawPath[0] };
@@ -300,9 +343,17 @@ export class GameEngine {
             return;
         }
         this.levelTimeElapsed += dt;
+        this.time += dt;
         const { width, height } = this.canvasRef.current!;
+        if (this.freezeT > 0) this.freezeT -= dt;
+        if (this.slowT > 0) this.slowT -= dt;
+        const sdt = this.freezeT > 0 ? 0 : this.slowT > 0 ? dt * 0.45 : dt;
+        this._updateBoss(sdt, dt);
+        this._updateShots(sdt);
         this.spirits.forEach(s => {
-            s.update(dt, { width, height });
+            if (s === this.bigSpirit && (this.bossStunT > 0 || this.bossState === 'tell' || this.bossState === 'blinkOut' || this.bossState === 'blinkIn')) { s.animState += dt; }
+            else s.update(sdt, { width, height });
+            for (const h of this.hazards) if (h.kind === 'steel') this._bounceOffSteel(s, h);
             if (!isPointInPolygon(s.position, this.activePolygon)) {
                 const closest = getClosestPointOnPolygon(s.position, this.activePolygon);
                 s.position = closest.point;
@@ -318,7 +369,7 @@ export class GameEngine {
         if (!this.targetInputPos) return;
         const maxStep = (this.isDrawing ? this.DRAW_SPEED : this.SPEED) * dt;
         if (!this.isDrawing) {
-            if (isPointInPolygon(this.targetInputPos, this.activePolygon)) {
+            if (isPointInPolygon(this.targetInputPos, this.activePolygon) && !this.needRelease) {
                 const snap = getClosestPointOnPolygon(this.targetInputPos, this.activePolygon);
                 this.playerPos = { ...snap.point };
                 this.playerSegmentIndex = snap.segmentIndex;
@@ -334,7 +385,24 @@ export class GameEngine {
             const d = Math.hypot(dx, dy);
             if (d > 0) {
                 const moveDist = Math.min(d, maxStep);
-                const nextPos = { x: this.playerPos.x + (dx / d) * moveDist, y: this.playerPos.y + (dy / d) * moveDist };
+                let nextPos = { x: this.playerPos.x + (dx / d) * moveDist, y: this.playerPos.y + (dy / d) * moveDist };
+                // 钢板：线画不过去，沿钢板滑开；完全挡住就停住
+                const blocked = (q: Point) => this.hazards.some(h => h.kind === 'steel' && inSteel(q, h, 5));
+                if (blocked(nextPos)) {
+                    const sx = { x: nextPos.x, y: this.playerPos.y }, sy = { x: this.playerPos.x, y: nextPos.y };
+                    if (!blocked(sx) && Math.abs(dx) > 0.5) nextPos = sx;
+                    else if (!blocked(sy) && Math.abs(dy) > 0.5) nextPos = sy;
+                    else { if (this.time - this.lastSteelBump > 0.5) { this.lastSteelBump = this.time; audioManager.triggerLightHaptic(); } return; }
+                }
+                // 炸弹：线碰到就爆炸
+                const bomb = this.hazards.find(h => h.kind === 'bomb' && Math.hypot(h.x - nextPos.x, h.y - nextPos.y) < h.r + 6);
+                if (bomb) {
+                    this.hazards = this.hazards.filter(h => h !== bomb);
+                    this._explode(bomb.x, bomb.y, 90, false);
+                    this.floatTexts.push({ x: bomb.x, y: bomb.y - 30, text: 'BOOM! -1 ❤', color: '#F87171', life: 1.3, size: 30 });
+                    this.cancelDraw();
+                    return;
+                }
                 if (this.drawPath.length === 0 || dist(nextPos, this.drawPath[this.drawPath.length - 1]) > 5) {
                     this.drawPath.push(nextPos);
                     if (this.hapticEnabled && this.drawPath.length % 4 === 0) audioManager.triggerLightHaptic();
@@ -414,6 +482,7 @@ export class GameEngine {
         this.cumulativeUnlockedPercent = Math.min(1, this.cumulativeUnlockedPercent + percent);
         this.originalActivePolygon = keepPoly;
         this._onCut(trashPoly, percent, area1 + area2);
+        this._captureHazards(trashPoly);
         this.spirits = this.spirits.filter(s => { if (s instanceof BigSpirit) return true; return !isPointInPolygon(s.position, trashPoly); });
         const newRef = getClosestPointOnPolygon(this.playerPos, this.activePolygon);
         this.playerPos = newRef.point;
@@ -465,7 +534,197 @@ export class GameEngine {
         }
     }
 
+
+    // ───────── v1.2 机关 / 道具 / Boss 招式 ─────────
+
+    private _bounceOffSteel(sp: Spirit, h: Steel) {
+        const r = sp.radius * 0.8;
+        if (!inSteel(sp.position, h, r)) return;
+        const left = sp.position.x - (h.x - r), right = h.x + h.w + r - sp.position.x;
+        const up = sp.position.y - (h.y - r), down = h.y + h.h + r - sp.position.y;
+        const m = Math.min(left, right, up, down);
+        if (m === left) { sp.position.x = h.x - r; sp.velocity.x = -Math.abs(sp.velocity.x); }
+        else if (m === right) { sp.position.x = h.x + h.w + r; sp.velocity.x = Math.abs(sp.velocity.x); }
+        else if (m === up) { sp.position.y = h.y - r; sp.velocity.y = -Math.abs(sp.velocity.y); }
+        else { sp.position.y = h.y + h.h + r; sp.velocity.y = Math.abs(sp.velocity.y); }
+    }
+
+    /** 每个主题的 Boss 招式：圣诞扔雪球、星座冲刺、魔法瞬移、萌宠召唤小怪 */
+    private _updateBoss(sdt: number, dt: number) {
+        const b = this.bigSpirit;
+        if (!b) return;
+        if (this.bossStunT > 0) { this.bossStunT -= dt; return; }
+        if (this.bossSkillCd <= 0 || sdt === 0) return;
+        const target = this.playerPos;
+        if (this.bossState === 'idle') {
+            this.bossSkillT -= sdt;
+            if (this.bossSkillT > 0) return;
+            this.bossSkillT = this.bossSkillCd;
+            if (this.theme === 'Christmas') {
+                const a0 = Math.atan2(target.y - b.position.y, target.x - b.position.x);
+                for (const da of [-0.32, 0, 0.32]) {
+                    const a = a0 + da;
+                    this.shots.push({ x: b.position.x, y: b.position.y, vx: Math.cos(a) * 175, vy: Math.sin(a) * 175, r: 9, life: 6, color: '#FFFFFF' });
+                }
+                this.floatTexts.push({ x: b.position.x, y: b.position.y - 56, text: '❄ SNOWBALL!', color: '#E0F2FE', life: 0.9, size: 22 });
+            } else if (this.theme === 'Zodiac') {
+                this.bossState = 'tell'; this.bossStateT = 0.75;
+                this.bossSavedVel = { ...b.velocity };
+            } else if (this.theme === 'Magical') {
+                this.bossState = 'blinkOut'; this.bossStateT = 0.35;
+            } else {
+                const minis = this.spirits.filter(s => s instanceof SmallSpirit).length;
+                if (minis < 10) {
+                    for (let i = 0; i < 2; i++) {
+                        const m = new SmallSpirit(b.position.x, b.position.y, i ? 'scorpion' : 'butterfly', this.theme);
+                        const a = Math.random() * Math.PI * 2;
+                        m.velocity = { x: Math.cos(a) * 160, y: Math.sin(a) * 160 };
+                        this.spirits.push(m);
+                    }
+                    this._puff(b.position.x, b.position.y, '#FDBA74');
+                    this.floatTexts.push({ x: b.position.x, y: b.position.y - 56, text: 'CALL FRIENDS!', color: '#FDBA74', life: 0.9, size: 22 });
+                }
+            }
+            return;
+        }
+        this.bossStateT -= sdt;
+        if (this.bossState === 'tell' && this.bossStateT <= 0) {
+            const a = Math.atan2(target.y - b.position.y, target.x - b.position.x);
+            const sp = Math.max(260, Math.hypot(this.bossSavedVel.x, this.bossSavedVel.y) * 3.4);
+            b.velocity = { x: Math.cos(a) * sp, y: Math.sin(a) * sp };
+            this.bossState = 'dash'; this.bossStateT = 0.85;
+            this.floatTexts.push({ x: b.position.x, y: b.position.y - 56, text: '★ DASH!', color: '#FDE68A', life: 0.8, size: 24 });
+        } else if (this.bossState === 'dash' && this.bossStateT <= 0) {
+            const sp = Math.hypot(this.bossSavedVel.x, this.bossSavedVel.y) || 60, cur = Math.hypot(b.velocity.x, b.velocity.y) || 1;
+            b.velocity = { x: b.velocity.x / cur * sp, y: b.velocity.y / cur * sp };
+            this.bossState = 'idle';
+        } else if (this.bossState === 'blinkOut' && this.bossStateT <= 0) {
+            // 瞬移到迷雾里离玩家不太近的随机点
+            const w = this.canvasRef.current?.width ?? 390, h = this.canvasRef.current?.height ?? 844;
+            for (let i = 0; i < 30; i++) {
+                const q = { x: 40 + Math.random() * (w - 80), y: 160 + Math.random() * (h - 260) };
+                if (isPointInPolygon(q, this.activePolygon) && Math.hypot(q.x - target.x, q.y - target.y) > 140
+                    && !this.hazards.some(o => o.kind === 'steel' && inSteel(q, o, 44))) { b.position = q; break; }
+            }
+            this._puff(b.position.x, b.position.y, '#F0ABFC');
+            this.bossState = 'blinkIn'; this.bossStateT = 0.35;
+        } else if (this.bossState === 'blinkIn' && this.bossStateT <= 0) {
+            this.bossState = 'idle';
+        }
+    }
+
+    private _updateShots(sdt: number) {
+        for (const sh of this.shots) {
+            sh.x += sh.vx * sdt; sh.y += sh.vy * sdt; sh.life -= sdt;
+            if (!isPointInPolygon({ x: sh.x, y: sh.y }, this.activePolygon)) sh.life = 0;
+            if (this.hazards.some(h => h.kind === 'steel' && inSteel({ x: sh.x, y: sh.y }, h, sh.r))) { sh.life = 0; this._puff(sh.x, sh.y, '#E0F2FE'); }
+        }
+        this.shots = this.shots.filter(sh => sh.life > 0);
+    }
+
+    private _renderShots() {
+        const ctx = this.ctx!;
+        for (const sh of this.shots) {
+            ctx.save();
+            ctx.shadowColor = '#7DD3FC'; ctx.shadowBlur = 10;
+            const g = ctx.createRadialGradient(sh.x - 3, sh.y - 3, 1, sh.x, sh.y, sh.r);
+            g.addColorStop(0, '#FFFFFF'); g.addColorStop(1, '#BAE6FD');
+            ctx.fillStyle = g; ctx.beginPath(); ctx.arc(sh.x, sh.y, sh.r, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+        }
+    }
+
+    private _drawBoss() {
+        const b = this.bigSpirit!, ctx = this.ctx!;
+        ctx.save();
+        let k = 1, alpha = 1;
+        if (this.bossState === 'blinkOut') { k = Math.max(0.05, this.bossStateT / 0.35); alpha = k; }
+        else if (this.bossState === 'blinkIn') { k = 1 - Math.max(0, this.bossStateT / 0.35) * 0.95; alpha = k; }
+        if (this.bossState === 'tell') {
+            // 冲刺前蓄力：红光圈 + 抖动
+            const p = 1 - this.bossStateT / 0.75;
+            ctx.strokeStyle = `rgba(239,68,68,${0.4 + p * 0.5})`; ctx.lineWidth = 4;
+            ctx.beginPath(); ctx.arc(b.position.x, b.position.y, b.radius + 10 + p * 14, 0, Math.PI * 2); ctx.stroke();
+            ctx.translate((Math.random() - 0.5) * 5 * p, (Math.random() - 0.5) * 5 * p);
+        }
+        ctx.globalAlpha = alpha;
+        ctx.translate(b.position.x, b.position.y); ctx.scale(k, k); ctx.translate(-b.position.x, -b.position.y);
+        b.draw(ctx);
+        ctx.restore();
+        if (this.bossStunT > 0) {
+            ctx.save(); ctx.font = '18px system-ui'; ctx.textAlign = 'center';
+            for (let i = 0; i < 3; i++) {
+                const a = this.time * 4 + i * 2.1;
+                ctx.fillText('💫', b.position.x + Math.cos(a) * 30, b.position.y - b.radius - 8 + Math.sin(a) * 8);
+            }
+            ctx.restore();
+        }
+    }
+
+    private _puff(x: number, y: number, color: string) {
+        for (let i = 0; i < 14; i++) {
+            const a = Math.random() * Math.PI * 2, sp = 60 + Math.random() * 140;
+            this.shards.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60, life: 0.5 + Math.random() * 0.3, size: 3 + Math.random() * 4, color });
+        }
+    }
+
+    /** 爆炸：画面冲击波 + 碎片 + 震屏；safe=true 时是被圈进去的安全引爆，会炸掉附近的小精灵并震晕 Boss */
+    private _explode(x: number, y: number, r: number, safe: boolean) {
+        this.blasts.push({ x, y, r, life: 0.5, max: 0.5 });
+        const colors = ['#FDE047', '#FB923C', '#F87171', '#FFFFFF'];
+        for (let i = 0; i < 40; i++) {
+            const a = Math.random() * Math.PI * 2, sp = 120 + Math.random() * 380;
+            this.shards.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 100, life: 0.6 + Math.random() * 0.5, size: 3 + Math.random() * 6, color: colors[i % 4] });
+        }
+        this.shakeT = Math.max(this.shakeT, 0.35);
+        audioManager.triggerHaptic();
+        audioManager.playPinballSFX('explosion');
+        if (!safe) return;
+        let killed = 0;
+        this.spirits = this.spirits.filter(sp => {
+            if (sp instanceof BigSpirit) return true;
+            if (Math.hypot(sp.position.x - x, sp.position.y - y) < r + 40) { killed++; this._puff(sp.position.x, sp.position.y, sp.color); return false; }
+            return true;
+        });
+        if (this.bigSpirit && Math.hypot(this.bigSpirit.position.x - x, this.bigSpirit.position.y - y) < r + 120) {
+            this.bossStunT = 2.5; this.bossState = 'idle';
+            this.floatTexts.push({ x: this.bigSpirit.position.x, y: this.bigSpirit.position.y - 60, text: 'STUNNED!', color: '#FDE047', life: 1.3, size: 26 });
+        }
+        if (killed > 0) this.floatTexts.push({ x, y: y + 34, text: `×${killed} KO!`, color: '#FCA5A5', life: 1.2, size: 26 });
+    }
+
+    /** 被圈进揭开区域的机关：钢板碎掉、炸弹安全引爆、道具生效 */
+    private _captureHazards(trashPoly: Polygon) {
+        const keep: Hazard[] = [];
+        for (const h of this.hazards) {
+            const c = h.kind === 'steel' ? { x: h.x + h.w / 2, y: h.y + h.h / 2 } : { x: h.x, y: h.y };
+            if (!isPointInPolygon(c, trashPoly)) { keep.push(h); continue; }
+            if (h.kind === 'steel') {
+                const steelColors = ['#E2E8F0', '#94A3B8', '#64748B', '#FFFFFF'];
+                for (let i = 0; i < 26; i++) {
+                    const a = Math.random() * Math.PI * 2, sp = 100 + Math.random() * 260;
+                    this.shards.push({ x: c.x, y: c.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 80, life: 0.7 + Math.random() * 0.4, size: 4 + Math.random() * 6, color: steelColors[i % 4] });
+                }
+                this.floatTexts.push({ x: c.x, y: c.y - 20, text: 'STEEL CRUSHED!', color: '#CBD5E1', life: 1.2, size: 24 });
+                audioManager.playPinballSFX('brick_crack');
+            } else if (h.kind === 'bomb') {
+                this._explode(h.x, h.y, 110, true);
+                this.floatTexts.push({ x: h.x, y: h.y - 30, text: 'KABOOM!', color: '#FDE047', life: 1.2, size: 32 });
+            } else {
+                if (h.item === 'freeze') this.freezeT = 4;
+                else if (h.item === 'slow') this.slowT = 7;
+                else if (h.item === 'shield') this.shieldOn = true;
+                else if (h.item === 'heart') this.lives++;
+                this._puff(h.x, h.y, '#FFFFFF');
+                this.floatTexts.push({ x: h.x, y: h.y - 26, text: ITEM_LABEL[h.item], color: '#FFFFFF', life: 1.3, size: 28 });
+                audioManager.playPinballSFX('bonus');
+            }
+        }
+        this.hazards = keep;
+    }
+
     private _updateEffects(dt: number) {
+        this.blasts = this.blasts.filter(b => (b.life -= dt) > 0);
         this.cutFlashes = this.cutFlashes.filter(f => (f.life -= dt) > 0);
         this.shards = this.shards.filter(s => { s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 600 * dt; return (s.life -= dt) > 0; });
         this.floatTexts = this.floatTexts.filter(t => { t.y -= 40 * dt; return (t.life -= dt) > 0; });
@@ -509,6 +768,17 @@ export class GameEngine {
 
     private _renderEffects() {
         const ctx = this.ctx!;
+        for (const b of this.blasts) {
+            const p = 1 - b.life / b.max;
+            ctx.save();
+            ctx.globalAlpha = (1 - p) * 0.9;
+            const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r * (0.4 + p));
+            g.addColorStop(0, '#FFFFFF'); g.addColorStop(0.4, '#FDE047'); g.addColorStop(0.75, 'rgba(251,146,60,0.6)'); g.addColorStop(1, 'rgba(251,146,60,0)');
+            ctx.fillStyle = g; ctx.beginPath(); ctx.arc(b.x, b.y, b.r * (0.4 + p), 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 4 * (1 - p);
+            ctx.beginPath(); ctx.arc(b.x, b.y, b.r * (0.5 + p * 1.2), 0, Math.PI * 2); ctx.stroke();
+            ctx.restore();
+        }
         for (const f of this.cutFlashes) {
             if (f.poly.length < 3) continue;
             ctx.save();
@@ -541,6 +811,17 @@ export class GameEngine {
 
     checkCollisions() {
         if (!this.cancelDrawInProgress) {
+            for (const sh of this.shots) {
+                for (let i = 0; i < this.drawPath.length - 1; i++) {
+                    if (circleSegmentIntersect({ x: sh.x, y: sh.y }, sh.r, this.drawPath[i], this.drawPath[i + 1])) {
+                        sh.life = 0;
+                        if (this.hapticEnabled) audioManager.triggerHaptic();
+                        audioManager.playCollisionSFX();
+                        this.cancelDraw();
+                        return;
+                    }
+                }
+            }
             for (const spirit of this.spirits) {
                 if (spirit instanceof SmallSpirit || spirit instanceof BigSpirit) {
                     for (let i = 0; i < this.drawPath.length - 1; i++) {
@@ -653,6 +934,10 @@ export class GameEngine {
             this.ctx.stroke();
         }
         
+        // 4b. 机关 / 道具 / Boss 子弹
+        drawHazards(this.ctx, this.hazards, this.time);
+        this._renderShots();
+
         // 5. 绘制玩家
         this.ctx.beginPath();
         this.ctx.arc(this.playerPos.x, this.playerPos.y, 8, 0, Math.PI * 2);
@@ -660,9 +945,18 @@ export class GameEngine {
         this.ctx.fill();
         this.ctx.strokeStyle = '#fff';
         this.ctx.stroke();
+        if (this.shieldOn) {
+            this.ctx.save();
+            this.ctx.strokeStyle = '#34D399'; this.ctx.lineWidth = 3; this.ctx.shadowColor = '#34D399'; this.ctx.shadowBlur = 10;
+            this.ctx.beginPath(); this.ctx.arc(this.playerPos.x, this.playerPos.y, 15 + Math.sin(this.time * 6) * 2, 0, Math.PI * 2); this.ctx.stroke();
+            this.ctx.restore();
+        }
         
         // 6. 绘制精灵
-        this.spirits.forEach(s => s.draw(this.ctx!));
+        this.spirits.forEach(s => { if (s === this.bigSpirit) this._drawBoss(); else s.draw(this.ctx!); });
+        if (this.freezeT > 0) {
+            this.ctx.save(); this.ctx.fillStyle = `rgba(186,230,253,${Math.min(0.28, this.freezeT * 0.1)})`; this.ctx.fillRect(0, 0, width, height); this.ctx.restore();
+        }
 
         // 7. v1.2 切割反馈
         this._renderEffects();

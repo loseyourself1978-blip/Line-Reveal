@@ -244,6 +244,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
         startGame(1);
     }
 
+    // 开发用：浏览器里直接开某一关（只在 vite dev 下存在）
+    if (import.meta.env.DEV) (window as unknown as { __lr?: object }).__lr = { startGame, startPinballGame, setPlayMode, unlockLevel };
+
     return (
         <GameContext.Provider value={{
             status,
