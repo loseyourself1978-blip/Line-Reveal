@@ -40,6 +40,7 @@ export interface Ball {
     active: boolean;
     tier: number;     // v1.2: 1..4，同级相撞自动合成更高级
     mergeCooldown: number; // v1.2: 出生后短暂不可合成（秒）
+    steelHits?: number;    // v1.2: 最近撞钢板次数（卡住检测，每秒衰减）
 }
 
 /** v1.2 浮动文字（大切割 / 合成 / 裂变提示） */
@@ -567,9 +568,13 @@ export class PinballEngine {
             ball.trail.push({ x: ball.pos.x, y: ball.pos.y });
             if (ball.trail.length > MAX_TRAIL_LEN) ball.trail.shift();
 
-            // 移动
-            ball.pos.x += ball.velocity.x * effectiveDt;
-            ball.pos.y += ball.velocity.y * effectiveDt;
+            if (ball.steelHits) ball.steelHits = Math.max(0, ball.steelHits - dt * 8);
+            // v1.2 fix: 分步移动（每步不超过半个半径），快球 / 大球不会穿进钢板里
+            const travel = Math.hypot(ball.velocity.x, ball.velocity.y) * effectiveDt;
+            const steps = Math.min(8, Math.max(1, Math.ceil(travel / (ball.radius * 0.5))));
+            for (let st = 0; st < steps; st++) {
+            ball.pos.x += ball.velocity.x * effectiveDt / steps;
+            ball.pos.y += ball.velocity.y * effectiveDt / steps;
 
             // 边界反弹（上/左/右）
             if (ball.pos.x - ball.radius < 0) {
@@ -587,6 +592,7 @@ export class PinballEngine {
 
             // 检测砖块碰撞
             this._checkBrickCollisions(ball);
+            }
 
             // 检测精灵 / 敌人碰撞
             this._checkSpiritCollisions(ball);
@@ -693,16 +699,36 @@ export class PinballEngine {
                 continue;
             }
 
-            // 反弹：判断法线方向
-            const overlapX = Math.min(ball.pos.x - bx, bRight - ball.pos.x);
-            const overlapY = Math.min(ball.pos.y - by, bBottom - ball.pos.y);
-
-            if (overlapX < overlapY) {
-                ball.velocity.x = -ball.velocity.x;
-                ball.pos.x += ball.velocity.x > 0 ? overlapX : -overlapX;
-            } else {
-                ball.velocity.y = -ball.velocity.y;
-                ball.pos.y += ball.velocity.y > 0 ? overlapY : -overlapY;
+            // v1.2 fix（hj 12-07：大球卡在钢板上不停闪）：沿最近点法线推出去，只在朝砖运动时反弹。
+            // 旧代码无论方向都把速度取反、推出距离也算错，大球同时压着两块钢板时会来回翻转卡住。
+            let nx: number, ny: number, pen: number;
+            const dist = Math.sqrt(distSq);
+            if (dist > 0.0001) { nx = dx / dist; ny = dy / dist; pen = ball.radius - dist; }
+            else {
+                const l = ball.pos.x - bx, r = bRight - ball.pos.x, t = ball.pos.y - by, b = bBottom - ball.pos.y;
+                const m = Math.min(l, r, t, b);
+                if (m === l) { nx = -1; ny = 0; } else if (m === r) { nx = 1; ny = 0; } else if (m === t) { nx = 0; ny = -1; } else { nx = 0; ny = 1; }
+                pen = m + ball.radius;
+            }
+            ball.pos.x += nx * (pen + 0.5);
+            ball.pos.y += ny * (pen + 0.5);
+            const vn = ball.velocity.x * nx + ball.velocity.y * ny;
+            if (vn < 0) { ball.velocity.x -= 2 * vn * nx; ball.velocity.y -= 2 * vn * ny; }
+            // 防止贴着钢板来回水平/竖直弹：速度太贴近水平时加一点竖直分量
+            const sp = Math.hypot(ball.velocity.x, ball.velocity.y) || 1;
+            if (Math.abs(ball.velocity.y) < sp * 0.18) {
+                ball.velocity.y = (ball.velocity.y >= 0 ? 1 : -1) * sp * 0.18;
+                const k = Math.sqrt(Math.max(0, sp * sp - ball.velocity.y * ball.velocity.y));
+                ball.velocity.x = (ball.velocity.x >= 0 ? 1 : -1) * k;
+            }
+            if (brick.type === 'shield') {
+                ball.steelHits = (ball.steelHits ?? 0) + 1;
+                if (ball.steelHits > 12) {
+                    // 卡住检测：短时间内撞钢板太多次 → 换个随机向上的角度弹开
+                    const a = (-150 + Math.random() * 120) * Math.PI / 180;
+                    ball.velocity.x = Math.cos(a) * sp; ball.velocity.y = Math.sin(a) * sp;
+                    ball.steelHits = 0;
+                }
             }
 
             // 砖块受击
