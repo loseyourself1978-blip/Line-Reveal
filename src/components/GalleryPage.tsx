@@ -1,9 +1,10 @@
-import { useState, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { ALL_BG_IMAGES } from '../data/levels';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { useGame } from '../hooks/useGame';
 import { WallpaperManager } from './WallpaperManager';
 import { t } from '../i18n';
+import { subscribeShop, getShop, buy, PRODUCT_VIP, type ShopState } from '../monetization';
 
 export function GalleryPage({ onBack, isEmbedded }: { onBack: () => void, isEmbedded?: boolean }) {
     const { saveData, unlockAchievement } = useGame();
@@ -47,9 +48,12 @@ export function GalleryPage({ onBack, isEmbedded }: { onBack: () => void, isEmbe
         setTouchStartX(null);
     };
 
-    // For now, "unlocked" images are anything in BG_IMAGE_POOL if the player has fragments or has played.
-    // Real logic: filter by saveData.unlockedGalleryItems or just anything from unlocked levels.
-    const unlockedImages = ALL_BG_IMAGES;
+    // v1.2: 只有通关揭开过的图才解锁；VIP 全部解锁。未解锁的显示模糊 + 锁，点了弹 VIP。
+    const [shop, setShop] = useState<ShopState>(getShop());
+    useEffect(() => subscribeShop(setShop), []);
+    const revealedSet = new Set(saveData.revealedImages || []);
+    const isUnlocked = (img: string) => shop.vip || revealedSet.has(img);
+    const unlockedImages = [...ALL_BG_IMAGES].sort((a, b) => Number(isUnlocked(b)) - Number(isUnlocked(a)));
 
     const categories = ['All', 'Minimal', 'Portrait', 'Landscape', 'Modern'] as const;
 
@@ -237,6 +241,17 @@ export function GalleryPage({ onBack, isEmbedded }: { onBack: () => void, isEmbe
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 pb-20">
                 {unlockedImages.map((img, i) => {
                     const isSelected = selectedBatch.includes(img);
+                    if (!isUnlocked(img)) {
+                        return (
+                            <div key={i} onClick={() => { void buy(PRODUCT_VIP); }} className="aspect-[3/4] rounded-2xl overflow-hidden bg-violet-100 relative active:scale-95 transition-all">
+                                <img src={img} alt="" className="w-full h-full object-cover blur-xl scale-110 opacity-70" />
+                                <div className="absolute inset-0 flex flex-col items-center justify-center text-white drop-shadow">
+                                    <div className="text-3xl">🔒</div>
+                                    <div className="text-[10px] font-black uppercase mt-1">👑 {t('VIP Pass')}</div>
+                                </div>
+                            </div>
+                        );
+                    }
                     return (
                         <div
                             key={i}

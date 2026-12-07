@@ -33,6 +33,7 @@ export interface SaveData {
     achievements: Record<string, boolean>;
     favoriteImages: string[];
     playedBgImages: string[];
+    revealedImages: string[]; // v1.2: 真正通关揭开过的图（图鉴解锁依据）
 }
 
 const DEFAULT_SAVE: SaveData = {
@@ -64,7 +65,8 @@ const DEFAULT_SAVE: SaveData = {
     },
     achievements: {},
     favoriteImages: [],
-    playedBgImages: []
+    playedBgImages: [],
+    revealedImages: []
 };
 
 function mergeSave(parsed: Partial<SaveData>): SaveData {
@@ -177,6 +179,10 @@ export function usePersistence() {
         });
     };
 
+    const addRevealedImage = (img: string) => {
+        setData(prev => prev.revealedImages?.includes(img) ? prev : { ...prev, revealedImages: [...(prev.revealedImages || []), img] });
+    };
+
     const setPlayedBgImages = (images: string[]) => {
         setData(prev => ({ ...prev, playedBgImages: images }));
     };
@@ -192,6 +198,7 @@ export function usePersistence() {
         updateStats,
         unlockAchievement,
         toggleFavorite,
-        setPlayedBgImages
+        setPlayedBgImages,
+        addRevealedImage
     };
 }

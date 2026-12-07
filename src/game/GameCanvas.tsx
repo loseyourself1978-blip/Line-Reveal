@@ -16,7 +16,7 @@ export function GameCanvas() {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const engineRef = useRef<GameEngine | null>(null);
     const gameEndedRef = useRef(false);
-    const { currentLevel, currentLevelId, setUnlockedPercent, endGame, saveData, setEngineLives, setStatus} = useGame();
+    const { currentLevel, currentLevelId, setUnlockedPercent, endGame, saveData, setEngineLives, setStatus, engineLives } = useGame();
 
     // v1.4.0: 胜利后用户点击回调
     const handleWinClick = useRef(() => {
@@ -29,7 +29,8 @@ export function GameCanvas() {
         if (!canvasRef.current) return;
 
         gameEndedRef.current = false;
-        const lives = 5;
+        // v1.2: 加命重试时 engineLives 会大于 5
+        const lives = Math.max(5, engineLives);
         setEngineLives(lives);
 
         const levelConfig = LEVELS.find(l => l.id === currentLevelId) || LEVELS[0];
@@ -82,7 +83,7 @@ export function GameCanvas() {
             engine.stop();
             clearInterval(syncInterval);
         };
-    }, [currentLevelId, currentLevel.bgImage, saveData.settings.spiritSpeed, saveData.settings.fogDensity, saveData.settings.haptic]);
+    }, [currentLevelId, currentLevel.bgImage, saveData.settings.spiritSpeed, saveData.settings.fogDensity, saveData.settings.haptic]); // eslint-disable-line react-hooks/exhaustive-deps
 
     return (
         <canvas

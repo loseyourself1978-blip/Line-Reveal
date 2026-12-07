@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { Preferences } from '@capacitor/preferences';
+import { useEffect } from 'react';
+import { subscribeShop, getShop, buy, restorePurchases, priceOf, PRODUCT_VIP, PRODUCT_NO_ADS, PRODUCT_LIVES, type ShopState } from '../monetization';
 import { useGame } from '../hooks/useGame';
 import { audioManager } from '../game/AudioManager';
 import { t } from '../i18n';
@@ -46,6 +48,7 @@ export function SettingsPage({ onBack, isEmbedded }: { onBack: () => void, isEmb
             </header>
 
             <div className="space-y-10 max-w-lg mx-auto">
+                <ShopSection />
                 {/* Audio & Haptics */}
                 <div className="space-y-4">
                     <h2 className="text-xs font-black text-slate-500 uppercase tracking-widest ml-4">{t('Audio & Feedback')}</h2>
@@ -169,6 +172,39 @@ export function SettingsPage({ onBack, isEmbedded }: { onBack: () => void, isEmb
                     </p>
                 </div>
             </div>
+        </div>
+    );
+}
+
+/** v1.2 商店：VIP / 去广告 / 生命包 / 恢复购买 */
+function ShopSection() {
+    const [shop, setShop] = useState<ShopState>(getShop());
+    const [busy, setBusy] = useState(false);
+    useEffect(() => subscribeShop(setShop), []);
+    const run = async (fn: () => Promise<unknown>) => { setBusy(true); try { await fn(); } finally { setBusy(false); } };
+    const item = 'w-full p-4 rounded-2xl font-black text-left flex justify-between items-center active:scale-95 transition-transform disabled:opacity-60';
+    return (
+        <div className="space-y-3">
+            <h2 className="text-xs font-black text-slate-500 uppercase tracking-widest ml-4">{t('Shop')}</h2>
+            {shop.vip ? (
+                <div className={`${item} bg-gradient-to-r from-yellow-200 to-amber-300 text-amber-900`}>👑 {t('VIP active')}<span>✓</span></div>
+            ) : (
+                <button disabled={busy} onClick={() => run(() => buy(PRODUCT_VIP))} className={`${item} bg-gradient-to-r from-yellow-200 to-amber-300 text-amber-900`}>
+                    <span>👑 {t('VIP Pass')}<span className="block text-xs font-bold opacity-80">{t('No ads · every artwork unlocked · 10 revives')}</span></span>
+                    <span>{priceOf(PRODUCT_VIP, '$4.99')}</span>
+                </button>
+            )}
+            {!shop.vip && !shop.noAds && (
+                <button disabled={busy} onClick={() => run(() => buy(PRODUCT_NO_ADS))} className={`${item} bg-white text-violet-700`}>
+                    <span>🚫 {t('Remove Ads')}</span><span>{priceOf(PRODUCT_NO_ADS, '$2.99')}</span>
+                </button>
+            )}
+            <button disabled={busy} onClick={() => run(() => buy(PRODUCT_LIVES))} className={`${item} bg-white text-pink-600`}>
+                <span>❤ {t('10 revives')} ({shop.reviveTokens})</span><span>{priceOf(PRODUCT_LIVES, '$0.99')}</span>
+            </button>
+            <button disabled={busy} onClick={() => run(restorePurchases)} className="w-full p-3 text-xs font-bold uppercase tracking-widest text-slate-400">
+                {t('Restore Purchases')}
+            </button>
         </div>
     );
 }

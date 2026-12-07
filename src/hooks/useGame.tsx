@@ -31,8 +31,10 @@ interface GameState {
     toggleFavorite: (imagePath: string) => void;
     setEngineLives: (lives: number) => void;
 
-    startGame: (levelId: number) => void;
-    startPinballGame: (levelId: number) => void;
+    startGame: (levelId: number, opts?: { sameImage?: boolean; lives?: number }) => void;
+    startPinballGame: (levelId: number, opts?: { lives?: number }) => void;
+    /** v1.2: 失败后加命重试同一张图（看广告 / 生命包） */
+    retryWithBonus: (lives: number) => void;
     endGame: (won: boolean, percent: number, timeElapsed: number, perfectLife?: boolean) => void;
     resetGame: () => void;
     restartGame: () => void;
@@ -62,7 +64,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         bgImage: BG_IMAGE_POOL[0]
     });
 
-    const { saveData, addFragments, unlockLevel, unlockGalleryItem, spendFragments, updateSettings, setLevelStars, updateStats, toggleFavorite, unlockAchievement, setPlayedBgImages: persistPlayedImages } = usePersistence();
+    const { saveData, addFragments, unlockLevel, unlockGalleryItem, spendFragments, updateSettings, setLevelStars, updateStats, toggleFavorite, unlockAchievement, setPlayedBgImages: persistPlayedImages, addRevealedImage } = usePersistence();
 
     const initializedRef = useRef(false);
     const isFirstPersistRef = useRef(true);
@@ -123,10 +125,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
         return available[Math.floor(Math.random() * available.length)];
     }, [playedBgImages]);
 
-    const startGame = (levelId: number) => {
+    const startGame = (levelId: number, opts?: { sameImage?: boolean; lives?: number }) => {
         if (!saveData.unlockedLevels.includes(levelId)) return;
 
-        const nextBg = getAvailableBgImage();
+        const nextBg = opts?.sameImage ? currentLevel.bgImage : getAvailableBgImage();
         if (!nextBg) {
             setAllLevelsPassed(true);
             setStatus('all_passed');
@@ -139,13 +141,13 @@ export function GameProvider({ children }: { children: ReactNode }) {
             bgImage: nextBg
         };
 
-        setPlayedBgImages(prev => [...prev, nextBg]);
+        if (!opts?.sameImage) setPlayedBgImages(prev => [...prev, nextBg]);
         setCurrentLevel(levelWithRandomBg);
         setCurrentLevelId(levelId);
         setStatus('playing');
         setUnlockedPercent(0);
         setGameTime(0);
-        setEngineLives(5);
+        setEngineLives(opts?.lives ?? 5);
 
         audioManager.playClassicBGM();
 
@@ -155,8 +157,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
     };
 
     // v1.5.0: Pinball 模式启动函数（独立于 Classic 关卡体系）
-    const startPinballGame = (levelId: number) => {
+    const startPinballGame = (levelId: number, opts?: { lives?: number }) => {
         setCurrentPinballLevelId(levelId);
+        setEngineLives(opts?.lives ?? 5);
         setStatus('playing');
         setUnlockedPercent(0);
         setGameTime(0);
@@ -171,6 +174,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
         audioManager.stopBGM();
 
         if (won) {
+            // v1.2: 记录揭开的图，图鉴据此解锁
+            addRevealedImage(playMode === 'pinball'
+                ? BG_IMAGE_POOL[(currentPinballLevelId - 1) % BG_IMAGE_POOL.length]
+                : currentLevel.bgImage);
             audioManager.playVictorySFX();
             audioManager.playWowVoice();
 
@@ -223,6 +230,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
         audioManager.stopBGM();
     }
 
+    const retryWithBonus = (lives: number) => {
+        if (playMode === 'pinball') startPinballGame(currentPinballLevelId, { lives });
+        else startGame(currentLevelId, { sameImage: true, lives });
+    };
+
     const restartGame = () => {
         setPlayedBgImages([]);
         setAllLevelsPassed(false);
@@ -254,6 +266,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
             setEngineLives,
             startGame,
             startPinballGame,
+            retryWithBonus,
             endGame,
             resetGame,
             restartGame,
