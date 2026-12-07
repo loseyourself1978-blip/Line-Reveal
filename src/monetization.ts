@@ -21,15 +21,10 @@ export const PRODUCT_VIP = 'com.linereveal.game.vip';
 export const PRODUCT_NO_ADS = 'com.linereveal.game.noads';
 export const PRODUCT_LIVES = 'com.linereveal.game.lives10';
 
-/**
- * AdMob 广告位 ID。
- * TODO(上线前): 换成 hj 在 AdMob 后台为 Line Reveal 创建的正式 ID，
- * 同时把 ios/App/App/Info.plist 里的 GADApplicationIdentifier 换成正式 App ID。
- * 现在是 Google 官方测试 ID，只会出测试广告。
- */
-const AD_UNIT_REWARDED = 'ca-app-pub-3940256099942544/1712485313';
-const AD_UNIT_INTERSTITIAL = 'ca-app-pub-3940256099942544/4411468910';
-const ADS_ARE_TEST = AD_UNIT_REWARDED.startsWith('ca-app-pub-3940256099942544');
+/** AdMob 正式广告位（hj 2026-12-07 创建）；App ID ca-app-pub-9469890002230148~6075852473 写在 Info.plist */
+const AD_UNIT_REWARDED = 'ca-app-pub-9469890002230148/2253415089';
+const AD_UNIT_INTERSTITIAL = 'ca-app-pub-9469890002230148/5365121597';
+const ADS_ARE_TEST = false;
 
 const KEY = 'line_reveal_shop_v1';
 
