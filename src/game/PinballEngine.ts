@@ -101,10 +101,10 @@ const SLOW_MOTION_FACTOR = 0.6;
 const WIDE_PADDLE_FACTOR = 1.5;
 const BALL_SAVER_HEIGHT = 16;
 // v1.2 裂变 / 合成（借鉴 BALL x PIT 的「球越弹越多」连锁感，全部自动，无需玩家选择）
-const MAX_BALLS = 60;
+const MAX_BALLS = 40;
 const MAX_TIER = 4;
-const SPLIT_CHANCE_BRICK = 0.18;   // 普通砖碎裂时分裂概率
-const SPLIT_CHANCE_PADDLE = 0.35;  // 挡板接球时分裂概率
+const SPLIT_CHANCE_BRICK = 0.07;   // 普通砖碎裂时分裂概率
+const SPLIT_CHANCE_PADDLE = 0.25;  // 挡板接球时分裂概率
 const TIER_COLORS = ['#FDE68A', '#FDE68A', '#67E8F9', '#F472B6', '#FB923C']; // index = tier
 
 // ─── PinballEngine ───────────────────────────────────────
@@ -451,7 +451,8 @@ export class PinballEngine {
         this.lastFrameTime = now;
 
         if (!this.paused) {
-            this._update(dt);
+            if (this.sweepT >= 0) this._updateSweep(dt);
+            else this._update(dt);
             this._draw();
         }
 
@@ -822,11 +823,37 @@ export class PinballEngine {
     // ─── 胜负触发 ────────────────────────────────────────
 
     private _triggerWon() {
+        // v1.2: 达标后不立刻结束，剩余马赛克从中心向外一波碎掉，整张图完整露出（最爽的一刻）
         this.gameEnded = true;
-        this.running = false;
+        this.sweepT = 0;
+        const won = this.revealedPercent;
         audioManager.playPinballSFX('win');
         this._tryHaptic(ImpactStyle.Heavy);
-        this.onGameWon?.(this.revealedPercent, this.timeElapsed);
+        this.floatTexts.push({ x: this.canvasW / 2, y: this.brickAreaH / 2, text: 'REVEAL!', color: '#FDE68A', life: 1.6, size: 44 });
+        this.sweepDone = () => {
+            this.running = false;
+            this.onGameWon?.(won, this.timeElapsed);
+        };
+    }
+
+    private sweepT = -1;
+    private sweepDone: (() => void) | null = null;
+    private static readonly SWEEP_SEC = 1.4;
+
+    private _updateSweep(dt: number) {
+        this.sweepT += dt;
+        const cx = this.gridW / 2, cy = this.gridH * 0.35;
+        const maxR = Math.hypot(this.gridW, this.gridH);
+        const r = (this.sweepT / PinballEngine.SWEEP_SEC) * maxR;
+        for (const b of this.bricks) {
+            if (b.revealed || b.type === 'empty') continue;
+            if (Math.hypot(b.gridX - cx, (b.gridY - cy) * 0.8) <= r) b.revealed = true;
+        }
+        this.balls.forEach(b => { b.pos.x += b.velocity.x * dt; b.pos.y += b.velocity.y * dt; });
+        this.floatTexts = this.floatTexts.filter(t => { t.life -= dt; t.y -= 30 * dt; return t.life > 0; });
+        if (this.sweepT >= PinballEngine.SWEEP_SEC + 0.6 && this.sweepDone) {
+            const done = this.sweepDone; this.sweepDone = null; done();
+        }
     }
 
     private _triggerLost() {

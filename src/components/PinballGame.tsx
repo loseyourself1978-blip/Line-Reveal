@@ -23,6 +23,9 @@ interface PinballGameProps {
 export function PinballGame({ onBack }: PinballGameProps) {
     // v1.5.1: 使用全局生命系统（与其他模式一致）
     const { currentPinballLevelId, endGame, engineLives, setEngineLives } = useGame();
+    // v1.2 fix: 用 ref 读最新生命值，修复闭包里 engineLives 永远是初始值、生命扣不完的问题
+    const livesRef = useRef(engineLives);
+    livesRef.current = engineLives;
 
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const engineRef = useRef<PinballEngine | null>(null);
@@ -103,7 +106,8 @@ export function PinballGame({ onBack }: PinballGameProps) {
             onBallLost: () => {
                 if (gameEndedRef.current) return;
                 // v1.5.1: 球丢失时减少全局生命
-                const newLives = engineLives - 1;
+                const newLives = livesRef.current - 1;
+                livesRef.current = newLives;
                 setEngineLives(newLives);
                 setBallsLeft(prev => prev - 1);
 
@@ -159,7 +163,7 @@ export function PinballGame({ onBack }: PinballGameProps) {
         const startTs = Date.now();
         setTimeout(tryStart, 200);
 
-    }, [canvasSize, currentPinballLevelId, levelCfg, engineLives, setEngineLives]);
+    }, [canvasSize, currentPinballLevelId, levelCfg, setEngineLives]);
 
     // ─── 保持 startEngineRef 指向最新的 startEngine ─────────
 
