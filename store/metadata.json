@@ -1,86 +1,191 @@
 {
- "en-US": {
-  "name": "Line Reveal: Anime Girl Puzzle",
-  "subtitle": "Brick Breaker & Land Grab",
-  "keywords": "ball,bricks,territory,draw,merge,split,roguelike,mosaic,kawaii,manga,wallpaper,arcade,cute,picture",
-  "promotionalText": "New: 32 cute artworks, 30 brick-breaker stages with enemies and bosses, 5 unlockable balls, and land-grab levels with steel walls, bombs and items!",
-  "description": "Draw lines, break bricks, reveal the picture!\n\nLine Reveal mixes two arcade classics with cute anime art. Every stage hides a hand-drawn illustration. Uncover it and it is yours to keep.\n\nLAND GRAB MODE\n• Draw a line from edge to edge to claim the area and clear the fog\n• Steel walls block your line, so go around them or enclose them to break them\n• Bombs cost a life if your line touches them, but enclose them and they blow up the slimes nearby\n• Enclose items to collect them: Freeze, Slow, Shield and Extra Life\n• Every theme has its own boss: a snowball-throwing snowman, a dashing star, a teleporting ghost witch and a fat cat that calls its friends\n• Trap the boss in a small piece and win at once\n\nBRICK BREAKER MODE\n• 30 hand-made stages: open fields, steel fortresses with one narrow gate, funnels, spirals, needle eyes\n• Enemies fight back: shrinkers, speeders and shield guards, plus a boss stage every 5 levels\n• Balls split as they bounce, up to 40 on screen, and same-level balls merge into stronger ones\n• Unlock 5 balls: Star, Fire, Ice, Thunder and Comet\n• Damage numbers, combos, screen shake and a light-wave reveal when you clear a stage\n\nCOLLECT THEM ALL\n• 32 artworks in 4 series: Winter Christmas, Zodiac Girls, Magical Girls and Cute Pets\n• Every picture you reveal goes to your gallery and can be set as a wallpaper\n\nVIP Pass: no ads, every artwork and every ball unlocked, plus 10 revives.\n\nNew artwork series are added regularly.",
-  "iap": {
-   "vip": [
-    "VIP Pass",
-    "No ads, all artworks and balls, 10 revives"
-   ],
-   "noads": [
-    "Remove Ads",
-    "Play without ads forever"
-   ],
-   "lives10": [
-    "10 Revives",
-    "Continue a level after losing"
-   ]
+  "en-US": {
+    "name": "Line Reveal: Anime Girl Puzzle",
+    "subtitle": "Brick Breaker & Land Grab",
+    "keywords": "ball,bricks,territory,draw,merge,split,roguelike,mosaic,kawaii,manga,wallpaper,arcade,cute,picture",
+    "promotionalText": "New: 32 cute artworks, 30 brick-breaker stages with enemies and bosses, 5 unlockable balls, and land-grab levels with steel walls, bombs and items!",
+    "description": "Draw lines, break bricks, reveal the picture!\n\nLine Reveal mixes two arcade classics with cute anime art. Every stage hides a hand-drawn illustration. Uncover it and it is yours to keep.\n\nLAND GRAB MODE\n• Draw a line from edge to edge to claim the area and clear the fog\n• Steel walls block your line, so go around them or enclose them to break them\n• Bombs cost a life if your line touches them, but enclose them and they blow up the slimes nearby\n• Enclose items to collect them: Freeze, Slow, Shield and Extra Life\n• Every theme has its own boss: a snowball-throwing snowman, a dashing star, a teleporting ghost witch and a fat cat that calls its friends\n• Trap the boss in a small piece and win at once\n\nBRICK BREAKER MODE\n• 30 hand-made stages: open fields, steel fortresses with one narrow gate, funnels, spirals, needle eyes\n• Enemies fight back: shrinkers, speeders and shield guards, plus a boss stage every 5 levels\n• Balls split as they bounce, up to 40 on screen, and same-level balls merge into stronger ones\n• Unlock 5 balls: Star, Fire, Ice, Thunder and Comet\n• Damage numbers, combos, screen shake and a light-wave reveal when you clear a stage\n\nCOLLECT THEM ALL\n• 32 artworks in 4 series: Winter Christmas, Zodiac Girls, Magical Girls and Cute Pets\n• Every picture you reveal goes to your gallery and can be set as a wallpaper\n\nVIP Pass: no ads, every artwork and every ball unlocked, plus 10 revives.\n\nNew artwork series are added regularly.",
+    "iap": {
+      "vip": [
+        "VIP Pass",
+        "No ads, all artworks and balls, 10 revives"
+      ],
+      "noads": [
+        "Remove Ads",
+        "Play without ads forever"
+      ],
+      "lives10": [
+        "10 Revives",
+        "Continue a level after losing"
+      ]
+    }
+  },
+  "ja": {
+    "name": "ラインリビール：美少女陣取りパズル",
+    "subtitle": "ブロック崩し×陣取りでイラスト集め",
+    "keywords": "エリア取り,ボール,線,パズル,イラスト,壁紙,かわいい,アニメ,ローグ",
+    "promotionalText": "新イラスト32枚！敵とボスが登場するブロック崩し30ステージ、5種類のボール、鉄の壁・爆弾・アイテム入りの陣取りステージ！",
+    "description": "線を引いて、ブロックを崩して、イラストを出そう！\n\nラインリビールは、懐かしのアーケードゲーム2つとかわいいアニメイラストを組み合わせたパズルです。ステージごとに描き下ろしイラストが隠れていて、出したイラストはあなたのコレクションに。\n\n陣取りモード\n・端から端へ線を引くとその範囲を獲得、霧が晴れます\n・鉄の壁は線が通れないので回り込むか、囲んで壊そう\n・爆弾に線が触れるとライフが減るけど、囲めば近くのスライムごと爆発\n・アイテムは囲むとゲット：フリーズ、スロー、シールド、ライフ+1\n・テーマごとにボスが違う：雪玉を投げる雪だるま、突進する星、瞬間移動するおばけ魔女、仲間を呼ぶぽっちゃり猫\n・ボスを小さな範囲に閉じ込めれば即クリア\n\nブロック崩しモード\n・30の手作りステージ：広場、入口ひとつの鉄の城、じょうご、うずまき、針の穴\n・敵も反撃：ボールを小さくする敵、速くする敵、盾で跳ね返す敵、5ステージごとにボス戦\n・ボールは跳ねるたびに分裂して最大40個、同じレベル同士で合体して強くなる\n・5種類のボールを解放：スター、ファイア、アイス、サンダー、コメット\n・ダメージ数字、コンボ、画面の揺れ、クリア時の光の波で一気に公開\n\nコレクション\n・冬のクリスマス、星座ガールズ、魔法少女、もふもふペットの4シリーズ、全32枚\n・出したイラストはギャラリーに保存、壁紙にもできます\n\nVIPパス：広告なし、全イラストと全ボールを解放、復活10回つき。\n\n新しいシリーズを定期的に追加します。",
+    "iap": {
+      "vip": [
+        "VIPパス",
+        "広告なし・全イラストと全ボール・復活10回"
+      ],
+      "noads": [
+        "広告を削除",
+        "ずっと広告なしで遊べます"
+      ],
+      "lives10": [
+        "復活10回",
+        "負けたステージを続きから"
+      ]
+    }
+  },
+  "ko": {
+    "name": "라인 리빌: 미소녀 땅따먹기",
+    "subtitle": "벽돌깨기 × 땅따먹기 퍼즐",
+    "keywords": "볼,벽돌,퍼즐,일러스트,배경화면,애니,귀여운,로그라이크,선긋기,영역",
+    "promotionalText": "새 그림 32장! 적과 보스가 나오는 벽돌깨기 30스테이지, 공 5종, 강철 벽·폭탄·아이템이 있는 땅따먹기 스테이지!",
+    "description": "선을 긋고, 벽돌을 깨고, 그림을 찾아보세요!\n\n라인 리빌은 추억의 오락실 게임 두 가지와 귀여운 애니메이션 그림을 합친 퍼즐 게임입니다. 스테이지마다 그림이 숨어 있고, 찾은 그림은 내 컬렉션이 됩니다.\n\n땅따먹기 모드\n• 끝에서 끝으로 선을 그으면 그 영역을 차지하고 안개가 걷혀요\n• 강철 벽은 선이 통과할 수 없어요. 돌아가거나 가둬서 부수세요\n• 폭탄에 선이 닿으면 목숨이 줄지만, 가두면 주변 슬라임과 함께 터져요\n• 아이템은 가둬서 획득: 얼음, 느리게, 보호막, 목숨 +1\n• 테마마다 다른 보스: 눈덩이를 던지는 눈사람, 돌진하는 별, 순간이동하는 유령 마녀, 친구를 부르는 뚱냥이\n• 보스를 작은 영역에 가두면 즉시 클리어\n\n벽돌깨기 모드\n• 직접 디자인한 30스테이지: 넓은 들판, 입구 하나뿐인 강철 성, 깔때기, 소용돌이, 바늘구멍\n• 적도 반격해요: 공을 작게 만드는 적, 빠르게 만드는 적, 방패병, 5스테이지마다 보스전\n• 공은 튈 때마다 분열해 최대 40개, 같은 레벨끼리 합쳐져 더 강해져요\n• 공 5종 해제: 스타, 파이어, 아이스, 썬더, 코멧\n• 데미지 숫자, 콤보, 화면 흔들림, 클리어 때 빛의 물결로 그림 공개\n\n컬렉션\n• 겨울 크리스마스, 별자리 소녀, 마법소녀, 귀여운 펫 4개 시리즈, 총 32장\n• 찾은 그림은 갤러리에 저장되고 배경화면으로도 설정 가능\n\nVIP 패스: 광고 없음, 모든 그림과 모든 공 해제, 부활 10회.\n\n새 시리즈가 정기적으로 추가됩니다.",
+    "iap": {
+      "vip": [
+        "VIP 패스",
+        "광고 없음, 모든 그림·공, 부활 10회"
+      ],
+      "noads": [
+        "광고 제거",
+        "광고 없이 계속 플레이"
+      ],
+      "lives10": [
+        "부활 10회",
+        "진 스테이지를 이어서 플레이"
+      ]
+    }
+  },
+  "zh-Hant": {
+    "name": "劃線解鎖：美少女圈地拼圖",
+    "subtitle": "打磚塊×圈地 解鎖可愛插畫",
+    "keywords": "彈珠,彈球,磚塊,圈地遊戲,插畫,桌布,動漫,可愛,街機,肉鴿,解謎,佔地",
+    "promotionalText": "全新 32 張插畫！有敵人和 Boss 的打磚塊 30 關、5 種彈珠，還有鋼板、炸彈、道具的圈地關卡！",
+    "description": "畫線圈地、打碎磚塊、揭開插畫！\n\n劃線解鎖把兩款經典街機玩法和可愛動漫插畫結合在一起。每一關都藏著一張插畫，揭開後就收進你的圖鑑。\n\n圈地模式\n• 從邊到邊畫線，佔領那塊區域、驅散霧氣\n• 鋼板擋住畫線，只能繞過去，或把它圈起來打碎\n• 線碰到炸彈會掉一條命，但把它圈起來就會連附近史萊姆一起炸掉\n• 道具要圈起來才能拿：冰凍、減速、護盾、加一條命\n• 每個主題都有不同 Boss：丟雪球的雪人、會衝刺的星星、會瞬移的幽靈魔女、會叫小弟的胖貓\n• 把 Boss 困在小區域裡直接過關\n\n打磚塊模式\n• 30 個精心設計的關卡：開闊場地、只留一個窄口的鋼鐵城堡、漏斗、螺旋、穿針\n• 敵人會反擊：把彈珠變小的、加速的、舉盾擋球的，每 5 關一場 Boss 戰\n• 彈珠反彈時會分裂，最多 40 顆同屏，同級彈珠相碰合成更強的彈珠\n• 解鎖 5 種彈珠：星星、火焰、冰霜、雷電、彗星\n• 傷害數字、連擊、震屏，過關時光波一口氣揭開整張圖\n\n收藏圖鑑\n• 聖誕冬日、十二星座、魔法少女、萌寵夥伴四大系列，共 32 張\n• 揭開的插畫存進圖鑑，還能設成桌布\n\nVIP 通行證：免廣告、全部插畫和彈珠解鎖，再送復活 10 次。\n\n新系列會定期加入。",
+    "iap": {
+      "vip": [
+        "VIP 通行證",
+        "免廣告・全部插畫和彈珠・復活10次"
+      ],
+      "noads": [
+        "移除廣告",
+        "永久免廣告"
+      ],
+      "lives10": [
+        "復活 10 次",
+        "輸了也能接著玩"
+      ]
+    }
+  },
+  "en-GB": {
+    "name": "Line Reveal: Anime Puzzle Art",
+    "subtitle": "Breakout & Territory Game",
+    "keywords": "breakout,block,bricks,cut,slice,line,boss,pinball,reveal,silhouette,colour,girls,gallery,collect",
+    "promotionalText": "New: 32 cute artworks, 30 brick-breaker stages with enemies and bosses, 5 unlockable balls, and land-grab levels with steel walls, bombs and items!",
+    "description": "Draw lines, break bricks, reveal the picture!\n\nLine Reveal mixes two arcade classics with cute anime art. Every stage hides a hand-drawn illustration. Uncover it and it is yours to keep.\n\nLAND GRAB MODE\n• Draw a line from edge to edge to claim the area and clear the fog\n• Steel walls block your line, so go around them or enclose them to break them\n• Bombs cost a life if your line touches them, but enclose them and they blow up the slimes nearby\n• Enclose items to collect them: Freeze, Slow, Shield and Extra Life\n• Every theme has its own boss: a snowball-throwing snowman, a dashing star, a teleporting ghost witch and a fat cat that calls its friends\n• Trap the boss in a small piece and win at once\n\nBRICK BREAKER MODE\n• 30 hand-made stages: open fields, steel fortresses with one narrow gate, funnels, spirals, needle eyes\n• Enemies fight back: shrinkers, speeders and shield guards, plus a boss stage every 5 levels\n• Balls split as they bounce, up to 40 on screen, and same-level balls merge into stronger ones\n• Unlock 5 balls: Star, Fire, Ice, Thunder and Comet\n• Damage numbers, combos, screen shake and a light-wave reveal when you clear a stage\n\nCOLLECT THEM ALL\n• 32 artworks in 4 series: Winter Christmas, Zodiac Girls, Magical Girls and Cute Pets\n• Every picture you reveal goes to your gallery and can be set as a wallpaper\n\nVIP Pass: no ads, every artwork and every ball unlocked, plus 10 revives.\n\nNew artwork series are added regularly.",
+    "iap": {
+      "vip": [
+        "VIP Pass",
+        "No ads, all artworks and balls, 10 revives"
+      ],
+      "noads": [
+        "Remove Ads",
+        "Play without ads forever"
+      ],
+      "lives10": [
+        "10 Revives",
+        "Continue a level after losing"
+      ]
+    }
+  },
+  "es-MX": {
+    "name": "Line Reveal: Puzzle Anime",
+    "subtitle": "Rompe bloques y gana terreno",
+    "keywords": "breakout,breaker,slice,cut,boss,pinball,reveal,silhouette,girls,gallery,rompebloques,chicas,anime",
+    "promotionalText": "¡Nuevo: 32 ilustraciones, 30 niveles de rompe bloques con enemigos y jefes, 5 bolas para desbloquear y niveles de territorio con muros de acero, bombas y objetos!",
+    "description": "¡Traza líneas, rompe bloques y descubre la ilustración!\n\nLine Reveal mezcla dos clásicos de arcade con lindas ilustraciones anime. Cada nivel esconde un dibujo. Descúbrelo y será tuyo.\n\nMODO TERRITORIO\n• Traza una línea de borde a borde para conquistar la zona y quitar la niebla\n• Los muros de acero bloquean tu línea: rodéalos o enciérralos para romperlos\n• Las bombas te quitan una vida si las tocas, pero si las encierras explotan junto a los slimes cercanos\n• Encierra objetos para conseguirlos: Congelar, Lento, Escudo y Vida extra\n• Cada tema tiene su jefe: un muñeco de nieve, una estrella veloz, una bruja fantasma y un gato gordo\n• Atrapa al jefe en una zona pequeña y gana al instante\n\nMODO ROMPE BLOQUES\n• 30 niveles diseñados a mano: fortalezas de acero con una sola entrada, embudos, espirales\n• Enemigos que encogen, aceleran o bloquean la bola, y un jefe cada 5 niveles\n• Las bolas se dividen al rebotar, hasta 40 en pantalla, y las del mismo nivel se fusionan\n• Desbloquea 5 bolas: Estrella, Fuego, Hielo, Trueno y Cometa\n\nCOLECCIÓNALAS TODAS\n• 32 ilustraciones en 4 series: Navidad, Chicas del Zodiaco, Chicas Mágicas y Mascotas\n• Cada imagen descubierta va a tu galería y puede usarse como fondo de pantalla\n\nPase VIP: sin anuncios, todas las ilustraciones y bolas, y 10 revividas.",
+    "iap": {
+      "vip": [
+        "Pase VIP",
+        "Sin anuncios, todo el arte, bolas, 10 vidas"
+      ],
+      "noads": [
+        "Quitar anuncios",
+        "Juega sin anuncios para siempre"
+      ],
+      "lives10": [
+        "10 revividas",
+        "Continúa un nivel tras perder"
+      ]
+    }
+  },
+  "pt-BR": {
+    "name": "Line Reveal: Puzzle de Anime",
+    "subtitle": "Quebra-blocos e território",
+    "keywords": "quebra,blocos,bola,linha,cortar,chefe,pinball,revelar,silhueta,garotas,galeria,anime,fofo,arcade",
+    "promotionalText": "Novo: 32 ilustrações, 30 fases de quebra-blocos com inimigos e chefes, 5 bolas desbloqueáveis e fases de território com paredes de aço, bombas e itens!",
+    "description": "Desenhe linhas, quebre blocos e revele a ilustração!\n\nLine Reveal mistura dois clássicos de fliperama com lindas ilustrações anime. Cada fase esconde um desenho. Revele e ele é seu.\n\nMODO TERRITÓRIO\n• Desenhe uma linha de borda a borda para conquistar a área e limpar a névoa\n• Paredes de aço bloqueiam sua linha: contorne ou cerque para quebrá-las\n• Bombas tiram uma vida se a linha tocar nelas, mas cercadas explodem os slimes por perto\n• Cerque itens para pegá-los: Congelar, Lentidão, Escudo e Vida extra\n• Cada tema tem seu chefe: boneco de neve, estrela veloz, bruxa fantasma e gato gordo\n• Prenda o chefe numa área pequena e vença na hora\n\nMODO QUEBRA-BLOCOS\n• 30 fases feitas à mão: fortalezas de aço com uma só entrada, funis, espirais\n• Inimigos que encolhem, aceleram ou bloqueiam a bola, e um chefe a cada 5 fases\n• As bolas se dividem ao quicar, até 40 na tela, e bolas do mesmo nível se fundem\n• Desbloqueie 5 bolas: Estrela, Fogo, Gelo, Trovão e Cometa\n\nCOLECIONE TODAS\n• 32 ilustrações em 4 séries: Natal, Garotas do Zodíaco, Garotas Mágicas e Pets\n• Cada imagem revelada vai para a galeria e pode virar papel de parede\n\nPasse VIP: sem anúncios, todas as ilustrações e bolas, e 10 revives.",
+    "iap": {
+      "vip": [
+        "Passe VIP",
+        "Sem anúncios, toda a arte e bolas, 10 revives"
+      ],
+      "noads": [
+        "Remover anúncios",
+        "Jogue sem anúncios para sempre"
+      ],
+      "lives10": [
+        "10 revives",
+        "Continue a fase após perder"
+      ]
+    }
+  },
+  "de-DE": {
+    "name": "Line Reveal: Anime Puzzle",
+    "subtitle": "Blöcke brechen, Gebiet erobern",
+    "keywords": "breakout,blöcke,ball,linie,schneiden,boss,flipper,enthüllen,silhouette,mädchen,galerie,arcade",
+    "promotionalText": "Neu: 32 Illustrationen, 30 Breakout-Level mit Gegnern und Bossen, 5 freischaltbare Bälle und Gebietslevel mit Stahlwänden, Bomben und Items!",
+    "description": "Linien ziehen, Blöcke brechen, Bild enthüllen!\n\nLine Reveal verbindet zwei Arcade-Klassiker mit süßen Anime-Illustrationen. Jedes Level versteckt ein Bild. Deck es auf und es gehört dir.\n\nGEBIETSMODUS\n• Zieh eine Linie von Rand zu Rand, um das Gebiet zu erobern und den Nebel zu lichten\n• Stahlwände blockieren die Linie: umgehe sie oder schließe sie ein, um sie zu zerstören\n• Bomben kosten ein Leben, wenn die Linie sie berührt, eingeschlossen sprengen sie Schleime in der Nähe\n• Schließ Items ein, um sie zu sammeln: Einfrieren, Verlangsamen, Schild und Extraleben\n• Jedes Thema hat seinen Boss: Schneemann, flinker Stern, Geisterhexe und dicke Katze\n• Fang den Boss in einem kleinen Stück und gewinne sofort\n\nBREAKOUT-MODUS\n• 30 handgemachte Level: Stahlfestungen mit nur einem Tor, Trichter, Spiralen\n• Gegner schrumpfen, beschleunigen oder blocken den Ball, alle 5 Level ein Boss\n• Bälle teilen sich beim Abprallen, bis zu 40 gleichzeitig, gleiche Stufen verschmelzen\n• 5 Bälle freischalten: Stern, Feuer, Eis, Donner und Komet\n\nSAMMLE ALLE\n• 32 Bilder in 4 Serien: Weihnachten, Sternzeichen-Mädchen, Magical Girls und Haustiere\n• Jedes enthüllte Bild landet in der Galerie und kann Hintergrundbild werden\n\nVIP-Pass: keine Werbung, alle Bilder und Bälle, dazu 10 Wiederbelebungen.",
+    "iap": {
+      "vip": [
+        "VIP-Pass",
+        "Ohne Werbung, alle Bilder, Bälle, 10 Leben"
+      ],
+      "noads": [
+        "Werbung entfernen",
+        "Für immer ohne Werbung spielen"
+      ],
+      "lives10": [
+        "10 Wiederbelebungen",
+        "Level nach Niederlage fortsetzen"
+      ]
+    }
+  },
+  "fr-FR": {
+    "name": "Line Reveal : Puzzle Anime",
+    "subtitle": "Casse-briques et territoire",
+    "keywords": "casse,briques,balle,ligne,couper,boss,flipper,révéler,silhouette,filles,galerie,mignon,arcade",
+    "promotionalText": "Nouveau : 32 illustrations, 30 niveaux de casse-briques avec ennemis et boss, 5 balles à débloquer et des niveaux de territoire avec murs d’acier, bombes et objets !",
+    "description": "Trace des lignes, casse des briques, révèle l’illustration !\n\nLine Reveal mélange deux classiques d’arcade avec de jolies illustrations anime. Chaque niveau cache un dessin. Révèle-le et il est à toi.\n\nMODE TERRITOIRE\n• Trace une ligne d’un bord à l’autre pour conquérir la zone et dissiper le brouillard\n• Les murs d’acier bloquent ta ligne : contourne-les ou enferme-les pour les briser\n• Les bombes coûtent une vie si ta ligne les touche, mais enfermées elles font exploser les slimes voisins\n• Enferme les objets pour les ramasser : Gel, Ralenti, Bouclier et Vie bonus\n• Chaque thème a son boss : bonhomme de neige, étoile rapide, sorcière fantôme et gros chat\n• Piège le boss dans une petite zone et gagne aussitôt\n\nMODE CASSE-BRIQUES\n• 30 niveaux faits main : forteresses d’acier à une seule entrée, entonnoirs, spirales\n• Des ennemis qui rétrécissent, accélèrent ou bloquent la balle, et un boss tous les 5 niveaux\n• Les balles se divisent en rebondissant, jusqu’à 40 à l’écran, et celles de même niveau fusionnent\n• Débloque 5 balles : Étoile, Feu, Glace, Tonnerre et Comète\n\nCOLLECTIONNE-LES TOUTES\n• 32 illustrations en 4 séries : Noël, Filles du Zodiaque, Magical Girls et Animaux\n• Chaque image révélée rejoint ta galerie et peut devenir fond d’écran\n\nPass VIP : sans pub, toutes les illustrations et balles, plus 10 résurrections.",
+    "iap": {
+      "vip": [
+        "Pass VIP",
+        "Sans pub, toutes images et balles, 10 vies"
+      ],
+      "noads": [
+        "Supprimer les pubs",
+        "Joue sans pub pour toujours"
+      ],
+      "lives10": [
+        "10 résurrections",
+        "Continue un niveau après une défaite"
+      ]
+    }
   }
- },
- "ja": {
-  "name": "ラインリビール：美少女陣取りパズル",
-  "subtitle": "ブロック崩し×陣取りでイラスト集め",
-  "keywords": "エリア取り,ボール,線,パズル,イラスト,壁紙,かわいい,アニメ,ローグ",
-  "promotionalText": "新イラスト32枚！敵とボスが登場するブロック崩し30ステージ、5種類のボール、鉄の壁・爆弾・アイテム入りの陣取りステージ！",
-  "description": "線を引いて、ブロックを崩して、イラストを出そう！\n\nラインリビールは、懐かしのアーケードゲーム2つとかわいいアニメイラストを組み合わせたパズルです。ステージごとに描き下ろしイラストが隠れていて、出したイラストはあなたのコレクションに。\n\n陣取りモード\n・端から端へ線を引くとその範囲を獲得、霧が晴れます\n・鉄の壁は線が通れないので回り込むか、囲んで壊そう\n・爆弾に線が触れるとライフが減るけど、囲めば近くのスライムごと爆発\n・アイテムは囲むとゲット：フリーズ、スロー、シールド、ライフ+1\n・テーマごとにボスが違う：雪玉を投げる雪だるま、突進する星、瞬間移動するおばけ魔女、仲間を呼ぶぽっちゃり猫\n・ボスを小さな範囲に閉じ込めれば即クリア\n\nブロック崩しモード\n・30の手作りステージ：広場、入口ひとつの鉄の城、じょうご、うずまき、針の穴\n・敵も反撃：ボールを小さくする敵、速くする敵、盾で跳ね返す敵、5ステージごとにボス戦\n・ボールは跳ねるたびに分裂して最大40個、同じレベル同士で合体して強くなる\n・5種類のボールを解放：スター、ファイア、アイス、サンダー、コメット\n・ダメージ数字、コンボ、画面の揺れ、クリア時の光の波で一気に公開\n\nコレクション\n・冬のクリスマス、星座ガールズ、魔法少女、もふもふペットの4シリーズ、全32枚\n・出したイラストはギャラリーに保存、壁紙にもできます\n\nVIPパス：広告なし、全イラストと全ボールを解放、復活10回つき。\n\n新しいシリーズを定期的に追加します。",
-  "iap": {
-   "vip": [
-    "VIPパス",
-    "広告なし・全イラストと全ボール・復活10回"
-   ],
-   "noads": [
-    "広告を削除",
-    "ずっと広告なしで遊べます"
-   ],
-   "lives10": [
-    "復活10回",
-    "負けたステージを続きから"
-   ]
-  }
- },
- "ko": {
-  "name": "라인 리빌: 미소녀 땅따먹기",
-  "subtitle": "벽돌깨기 × 땅따먹기 퍼즐",
-  "keywords": "볼,벽돌,퍼즐,일러스트,배경화면,애니,귀여운,로그라이크,선긋기,영역",
-  "promotionalText": "새 그림 32장! 적과 보스가 나오는 벽돌깨기 30스테이지, 공 5종, 강철 벽·폭탄·아이템이 있는 땅따먹기 스테이지!",
-  "description": "선을 긋고, 벽돌을 깨고, 그림을 찾아보세요!\n\n라인 리빌은 추억의 오락실 게임 두 가지와 귀여운 애니메이션 그림을 합친 퍼즐 게임입니다. 스테이지마다 그림이 숨어 있고, 찾은 그림은 내 컬렉션이 됩니다.\n\n땅따먹기 모드\n• 끝에서 끝으로 선을 그으면 그 영역을 차지하고 안개가 걷혀요\n• 강철 벽은 선이 통과할 수 없어요. 돌아가거나 가둬서 부수세요\n• 폭탄에 선이 닿으면 목숨이 줄지만, 가두면 주변 슬라임과 함께 터져요\n• 아이템은 가둬서 획득: 얼음, 느리게, 보호막, 목숨 +1\n• 테마마다 다른 보스: 눈덩이를 던지는 눈사람, 돌진하는 별, 순간이동하는 유령 마녀, 친구를 부르는 뚱냥이\n• 보스를 작은 영역에 가두면 즉시 클리어\n\n벽돌깨기 모드\n• 직접 디자인한 30스테이지: 넓은 들판, 입구 하나뿐인 강철 성, 깔때기, 소용돌이, 바늘구멍\n• 적도 반격해요: 공을 작게 만드는 적, 빠르게 만드는 적, 방패병, 5스테이지마다 보스전\n• 공은 튈 때마다 분열해 최대 40개, 같은 레벨끼리 합쳐져 더 강해져요\n• 공 5종 해제: 스타, 파이어, 아이스, 썬더, 코멧\n• 데미지 숫자, 콤보, 화면 흔들림, 클리어 때 빛의 물결로 그림 공개\n\n컬렉션\n• 겨울 크리스마스, 별자리 소녀, 마법소녀, 귀여운 펫 4개 시리즈, 총 32장\n• 찾은 그림은 갤러리에 저장되고 배경화면으로도 설정 가능\n\nVIP 패스: 광고 없음, 모든 그림과 모든 공 해제, 부활 10회.\n\n새 시리즈가 정기적으로 추가됩니다.",
-  "iap": {
-   "vip": [
-    "VIP 패스",
-    "광고 없음, 모든 그림·공, 부활 10회"
-   ],
-   "noads": [
-    "광고 제거",
-    "광고 없이 계속 플레이"
-   ],
-   "lives10": [
-    "부활 10회",
-    "진 스테이지를 이어서 플레이"
-   ]
-  }
- },
- "zh-Hant": {
-  "name": "劃線解鎖：美少女圈地拼圖",
-  "subtitle": "打磚塊×圈地 解鎖可愛插畫",
-  "keywords": "彈珠,彈球,磚塊,圈地遊戲,插畫,桌布,動漫,可愛,街機,肉鴿,解謎,佔地",
-  "promotionalText": "全新 32 張插畫！有敵人和 Boss 的打磚塊 30 關、5 種彈珠，還有鋼板、炸彈、道具的圈地關卡！",
-  "description": "畫線圈地、打碎磚塊、揭開插畫！\n\n劃線解鎖把兩款經典街機玩法和可愛動漫插畫結合在一起。每一關都藏著一張插畫，揭開後就收進你的圖鑑。\n\n圈地模式\n• 從邊到邊畫線，佔領那塊區域、驅散霧氣\n• 鋼板擋住畫線，只能繞過去，或把它圈起來打碎\n• 線碰到炸彈會掉一條命，但把它圈起來就會連附近史萊姆一起炸掉\n• 道具要圈起來才能拿：冰凍、減速、護盾、加一條命\n• 每個主題都有不同 Boss：丟雪球的雪人、會衝刺的星星、會瞬移的幽靈魔女、會叫小弟的胖貓\n• 把 Boss 困在小區域裡直接過關\n\n打磚塊模式\n• 30 個精心設計的關卡：開闊場地、只留一個窄口的鋼鐵城堡、漏斗、螺旋、穿針\n• 敵人會反擊：把彈珠變小的、加速的、舉盾擋球的，每 5 關一場 Boss 戰\n• 彈珠反彈時會分裂，最多 40 顆同屏，同級彈珠相碰合成更強的彈珠\n• 解鎖 5 種彈珠：星星、火焰、冰霜、雷電、彗星\n• 傷害數字、連擊、震屏，過關時光波一口氣揭開整張圖\n\n收藏圖鑑\n• 聖誕冬日、十二星座、魔法少女、萌寵夥伴四大系列，共 32 張\n• 揭開的插畫存進圖鑑，還能設成桌布\n\nVIP 通行證：免廣告、全部插畫和彈珠解鎖，再送復活 10 次。\n\n新系列會定期加入。",
-  "iap": {
-   "vip": [
-    "VIP 通行證",
-    "免廣告・全部插畫和彈珠・復活10次"
-   ],
-   "noads": [
-    "移除廣告",
-    "永久免廣告"
-   ],
-   "lives10": [
-    "復活 10 次",
-    "輸了也能接著玩"
-   ]
-  }
- }
 }
