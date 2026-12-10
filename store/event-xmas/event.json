@@ -1,0 +1,18 @@
+{
+ "referenceName": "Christmas Reveal 2026",
+ "badge": "SPECIAL_EVENT",
+ "purpose": "ATTRACT_NEW_USERS",
+ "priority": "NORMAL",
+ "eventStart": "2026-12-18T00:00:00Z",
+ "eventEnd": "2026-12-31T23:59:00Z",
+ "publishStart": "2026-12-14T00:00:00Z",
+ "territories": "all where the app is sold",
+ "media": {"card": "event_card_1920x1080.jpg", "detail": "event_detail_1080x1920.jpg"},
+ "loc": {
+  "en-US": {"name": "Christmas Reveal Week", "short": "Reveal 8 cozy Christmas girls before the holidays", "long": "Draw lines and break bricks to uncover 8 winter Christmas artworks. Trap the snowman boss for an instant win!"},
+  "ja": {"name": "クリスマス・リビール", "short": "冬のクリスマスイラスト8枚を解放しよう", "long": "線を引いてブロックを崩し、クリスマスのイラスト8枚を解放！雪だるまボスを閉じ込めれば即勝利！"},
+  "ko": {"name": "크리스마스 리빌 위크", "short": "크리스마스 그림 8장을 찾아보세요", "long": "선을 긋고 벽돌을 깨서 겨울 크리스마스 그림 8장을 찾아보세요. 눈사람 보스를 가두면 즉시 승리!"},
+  "zh-Hant": {"name": "聖誕揭畫週", "short": "節日前揭開 8 張溫馨聖誕插畫", "long": "畫線圈地、打碎磚塊，揭開 8 張冬日聖誕插畫。把雪人 Boss 困住就能直接過關！"}
+ },
+ "nomination": {"type": "NEW_CONTENT", "name": "Line Reveal: Christmas series and gameplay overhaul", "publishStart": "2026-12-18", "description": "Line Reveal 1.2 rebuilt both modes: land-grab levels with steel walls, items and a themed boss per series, and 30 brick-breaker stages with splitting/merging balls (up to 40), enemies and 5 unlockable balls. 32 new hand-made cute artworks including an 8-picture Winter Christmas series, localised in English, Japanese, Korean and Traditional Chinese (5 more languages in 1.2.1). Christmas in-app event Dec 18-31.", "deviceFamilies": ["IPHONE", "IPAD"], "locales": ["en-US","ja","ko","zh-Hant"]}
+}
